@@ -58,9 +58,20 @@
         <div class="toolbar" id="toolbar" hidden>
           <p class="result-meta" id="result-meta"></p>
           <div class="toolbar-controls">
-            <!-- Reserved for later filters: outlier score, views, subscribers,
-                 publish date, video length, language. -->
-            <div class="filters-slot" id="filters-slot" hidden></div>
+            <!-- Later filters can still land here: outlier score, views,
+                 subscribers, publish date, video length, language. -->
+            <div class="filters-slot" id="filters-slot">
+              <button
+                type="button"
+                id="filters-toggle"
+                aria-expanded="false"
+                aria-controls="filters-panel"
+              >
+                <span>Filters</span>
+                <span class="filter-count" id="filter-count" hidden>0</span>
+              </button>
+              <button type="button" id="clear-filters" hidden>Clear filters</button>
+            </div>
             <label class="sort">
               Sort
               <select id="sort-select">
@@ -77,6 +88,7 @@
         <p class="rerank-note" id="rerank-note" hidden>
           AI rerank can be slower.
         </p>
+        <div class="filters-panel" id="filters-panel" hidden></div>
 
         <div class="status" id="status" hidden></div>
         <div class="grid" id="results-grid"></div>
@@ -109,6 +121,14 @@
           <div id="detail-labels-wrap" hidden>
             <p class="detail-ocr-label">Labels</p>
             <p class="detail-ocr" id="detail-labels"></p>
+          </div>
+          <div id="detail-curiosity-wrap" hidden>
+            <p class="detail-ocr-label">Thumbnail type</p>
+            <div class="detail-tags" id="detail-curiosity"></div>
+          </div>
+          <div id="detail-stoppers-wrap" hidden>
+            <p class="detail-ocr-label">Scroll stoppers</p>
+            <div class="detail-tags" id="detail-stoppers"></div>
           </div>
           <div id="detail-rerank-wrap" hidden>
             <p class="detail-ocr-label">AI rerank</p>

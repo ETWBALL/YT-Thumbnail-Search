@@ -10,6 +10,7 @@
 
 import { config } from "./config.js";
 import { MOCK_CATALOG } from "./mock-catalog.js";
+import { parseSlugList } from "./tag-config.js";
 class MockExpiredError extends Error {
   constructor(message = "Search expired. Restarting from the results already shown.") {
     super(message);
@@ -108,7 +109,78 @@ function scoreItem(item, tokens, query) {
   return { match, match_reasons: reasons, matched_terms: matched, score };
 }
 
+function hashId(value) {
+  let hash = 0;
+  for (const char of String(value || "")) {
+    hash = (hash * 33 + char.charCodeAt(0)) >>> 0;
+  }
+  return hash;
+}
+
+function unique(values) {
+  return [...new Set(values.filter(Boolean))];
+}
+
+function sampleTags(item) {
+  // Sample tags only. A slice of the catalog stays untagged so the details
+  // dialog can hide empty Thumbnail type and Scroll stoppers rows.
+  if (hashId(item.video_id) % 11 === 0) {
+    return { curiosity_types: [], scroll_stoppers: [] };
+  }
+
+  const hay = `${item.title} ${item.caption} ${item.ocr_text} ${(item.labels || []).join(" ")} ${(item.tags || []).join(" ")}`.toLowerCase();
+  const curiosity = [];
+  const stoppers = [];
+
+  if (/\b(before|after|transformation|split)\b/.test(hay)) curiosity.push("transformation");
+  if (/\b(how to|make|review|results?|renovation|tutorial)\b/.test(hay)) curiosity.push("result");
+  if (/\b(shocking|surprise|surprising|reaction|instant)\b/.test(hay)) curiosity.push("moment");
+  if (/\b(story|facts?|why|what happens|unlucky|luck)\b/.test(hay)) curiosity.push("story");
+  if (/\b(unique|weird|never|unusual|novel)\b/.test(hay)) curiosity.push("novelty");
+  if (!curiosity.length) curiosity.push(hashId(item.video_id) % 2 ? "story" : "result");
+
+  if (/\b(portrait|person|presenter|face|before|after|weight)\b/.test(hay) || curiosity.includes("transformation")) {
+    stoppers.push("face");
+  }
+  if (/\b(close-up|close up|portrait|large face)\b/.test(hay)) stoppers.push("large_face");
+  if (/\b(canva|youtube|thumbnail|subscribers|interface)\b/.test(hay)) stoppers.push("familiar_interface");
+  if (/\d/.test(item.ocr_text || "") || /\b\d{2,}\b/.test(item.title || "")) stoppers.push("big_round_number");
+  if (/\b(money|cash|dollars?|bank)\b/.test(hay) || /\$/.test(hay)) stoppers.push("money");
+  if (/\b(falling|sky|rain|danger|chase|crash)\b/.test(hay)) stoppers.push("danger_or_movement");
+  if (/\b(shocking|surprise|surprising|unlucky|honest)\b/.test(hay)) stoppers.push("strong_emotion");
+  if (/\b(red|green|yellow|bright|cartoon|color)\b/.test(hay)) stoppers.push("bright_colors");
+  if (/\b(kitchen|renovation|aesthetic|pleasing|beautiful)\b/.test(hay)) stoppers.push("visually_pleasing");
+  if (!stoppers.length) stoppers.push("visually_pleasing");
+
+  // One catalog row carries an unknown slug so the details view can format it.
+  if (item.video_id === "86hXlxEx6Xw") curiosity.push("custom_hook");
+
+  return {
+    curiosity_types: unique(curiosity),
+    scroll_stoppers: unique(stoppers),
+  };
+}
+
+function matchesFilters(result, options) {
+  const curiosity = parseSlugList(
+    Array.isArray(options.curiosity_type) ? options.curiosity_type.join(",") : options.curiosity_type,
+  );
+  const stoppers = parseSlugList(
+    Array.isArray(options.scroll_stopper) ? options.scroll_stopper.join(",") : options.scroll_stopper,
+  );
+  if (curiosity.length) {
+    const tags = new Set(result.curiosity_types || []);
+    if (!curiosity.some((slug) => tags.has(slug))) return false;
+  }
+  if (stoppers.length) {
+    const tags = new Set(result.scroll_stoppers || []);
+    if (!stoppers.some((slug) => tags.has(slug))) return false;
+  }
+  return true;
+}
+
 function toResult(item, extra, rerank) {
+  const tags = sampleTags(item);
   const result = {
     video_id: item.video_id,
     title: item.title,
@@ -122,6 +194,8 @@ function toResult(item, extra, rerank) {
     matched_terms: extra.matched_terms,
     caption: item.caption,
     labels: item.labels,
+    curiosity_types: tags.curiosity_types,
+    scroll_stoppers: tags.scroll_stoppers,
   };
   if (rerank) {
     const reasonBoost = (extra.match_reasons?.length || 0) * 0.04;
@@ -216,7 +290,9 @@ export async function mockSearch(query, options = {}) {
   const ranked = [];
   for (const item of MOCK_CATALOG) {
     const scored = scoreItem(item, tokens, q);
-    if (scored) ranked.push(toResult(item, scored, rerank));
+    if (!scored) continue;
+    const result = toResult(item, scored, rerank);
+    if (matchesFilters(result, options)) ranked.push(result);
   }
 
   const session = newSession(applySort(ranked, options.sort, rerank));
@@ -254,7 +330,7 @@ export async function mockSimilar(videoId, options = {}) {
         rerank,
       );
     })
-    .filter(Boolean);
+    .filter((result) => result && matchesFilters(result, options));
 
   const session = newSession(applySort(ranked, options.sort, rerank));
   return pageFromSession(session, { ...options, cursor: null });

@@ -6,6 +6,12 @@ import {
   thumbnailUrl,
   watchUrl,
 } from "./api.js";
+import {
+  FILTER_GROUPS,
+  knownValues,
+  parseSlugList,
+  tagLabel,
+} from "./tag-config.js";
 
 const form = document.getElementById("search-form");
 const input = document.getElementById("search-input");
@@ -36,6 +42,14 @@ const detailRerank = document.getElementById("detail-rerank");
 const detailCaptionWrap = document.getElementById("detail-caption-wrap");
 const detailLabelsWrap = document.getElementById("detail-labels-wrap");
 const detailRerankWrap = document.getElementById("detail-rerank-wrap");
+const detailCuriosityWrap = document.getElementById("detail-curiosity-wrap");
+const detailStoppersWrap = document.getElementById("detail-stoppers-wrap");
+const detailCuriosity = document.getElementById("detail-curiosity");
+const detailStoppers = document.getElementById("detail-stoppers");
+const filtersToggle = document.getElementById("filters-toggle");
+const filtersPanel = document.getElementById("filters-panel");
+const filterCount = document.getElementById("filter-count");
+const clearFiltersBtn = document.getElementById("clear-filters");
 
 const REASON_LABELS = {
   image: "Image",
@@ -51,6 +65,9 @@ const state = {
   similarTitle: "",
   sort: "match",
   rerank: false,
+  filtersOpen: false,
+  curiosityType: [],
+  scrollStopper: [],
   results: [],
   seen: new Set(),
   searchId: null,
@@ -139,7 +156,112 @@ function writeUrl() {
   else url.searchParams.delete("sort");
   if (state.rerank) url.searchParams.set("rerank", "1");
   else url.searchParams.delete("rerank");
+  writeFilterParam(url, "curiosity_type", state.curiosityType);
+  writeFilterParam(url, "scroll_stopper", state.scrollStopper);
   history.replaceState(null, "", url);
+}
+
+function writeFilterParam(url, key, values) {
+  if (values.length) url.searchParams.set(key, values.join(","));
+  else url.searchParams.delete(key);
+}
+
+function activeFilterCount() {
+  return state.curiosityType.length + state.scrollStopper.length;
+}
+
+function selectedFor(param) {
+  return param === "curiosity_type" ? state.curiosityType : state.scrollStopper;
+}
+
+function renderFilterPanel() {
+  filtersPanel.innerHTML = "";
+  for (const group of FILTER_GROUPS) {
+    const section = document.createElement("section");
+    section.className = "filter-group";
+    const heading = document.createElement("h2");
+    heading.textContent = group.label;
+    const hint = document.createElement("p");
+    hint.className = "filter-hint";
+    hint.textContent = group.hint;
+    const options = document.createElement("div");
+    options.className = "filter-options";
+    const selected = new Set(selectedFor(group.param));
+    for (const option of group.options) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "filter-chip";
+      chip.dataset.param = group.param;
+      chip.dataset.value = option.value;
+      chip.textContent = option.label;
+      chip.setAttribute("aria-pressed", selected.has(option.value) ? "true" : "false");
+      if (option.description) chip.title = option.description;
+      options.appendChild(chip);
+    }
+    section.append(heading, hint, options);
+    filtersPanel.appendChild(section);
+  }
+  syncFilterControls();
+}
+
+function syncFilterControls() {
+  const count = activeFilterCount();
+  filterCount.hidden = count === 0;
+  filterCount.textContent = String(count);
+  clearFiltersBtn.hidden = count === 0;
+  filtersToggle.setAttribute("aria-expanded", state.filtersOpen ? "true" : "false");
+  const searchActive = Boolean(state.query || state.similarId);
+  filtersPanel.hidden = !state.filtersOpen || !searchActive;
+  for (const chip of filtersPanel.querySelectorAll(".filter-chip")) {
+    const selected = selectedFor(chip.dataset.param);
+    chip.setAttribute("aria-pressed", selected.includes(chip.dataset.value) ? "true" : "false");
+  }
+}
+
+function setFiltersOpen(open) {
+  state.filtersOpen = open;
+  syncFilterControls();
+}
+
+function rerunCurrentSearch() {
+  writeUrl();
+  if (state.similarId) runSimilar(state.similarId, state.similarTitle);
+  else if (state.query) runSearch(state.query);
+}
+
+function toggleFilter(param, value) {
+  const current = selectedFor(param);
+  const next = current.includes(value)
+    ? current.filter((item) => item !== value)
+    : [...current, value];
+  if (param === "curiosity_type") state.curiosityType = next;
+  else state.scrollStopper = next;
+  syncFilterControls();
+  rerunCurrentSearch();
+}
+
+function clearFilters() {
+  if (!activeFilterCount()) return;
+  state.curiosityType = [];
+  state.scrollStopper = [];
+  syncFilterControls();
+  rerunCurrentSearch();
+}
+
+function renderTagRow(wrap, container, slugs, field) {
+  const values = Array.isArray(slugs) ? slugs.filter(Boolean) : [];
+  container.innerHTML = "";
+  if (!values.length) {
+    wrap.hidden = true;
+    return;
+  }
+  wrap.hidden = false;
+  for (const slug of values) {
+    const chip = document.createElement("span");
+    chip.className = "detail-tag";
+    chip.textContent = tagLabel(slug, field);
+    container.appendChild(chip);
+  }
 }
 
 function updateMeta() {
@@ -206,6 +328,9 @@ function openDetail(result) {
     detailLabelsWrap.hidden = true;
     detailLabels.textContent = "";
   }
+
+  renderTagRow(detailCuriosityWrap, detailCuriosity, result.curiosity_types, "curiosity_types");
+  renderTagRow(detailStoppersWrap, detailStoppers, result.scroll_stoppers, "scroll_stoppers");
 
   if (result.rerank_score != null || result.rerank_reason) {
     detailRerankWrap.hidden = false;
@@ -318,6 +443,8 @@ function requestOptions(extra = {}) {
     limit: config.defaultLimit,
     sort: state.sort,
     rerank: state.rerank,
+    curiosity_type: state.curiosityType,
+    scroll_stopper: state.scrollStopper,
     signal: state.abort.signal,
     ...extra,
   };
@@ -348,12 +475,14 @@ async function runSearch(query) {
   state.similarTitle = "";
   input.value = q;
   writeUrl();
+  syncFilterControls();
 
   if (!q) {
     resetResults();
     toolbar.hidden = true;
     pager.hidden = true;
     setStatus("");
+    syncFilterControls();
     return;
   }
 
@@ -365,6 +494,7 @@ async function runSimilar(videoId, title = "") {
   state.similarTitle = title;
   state.query = "";
   writeUrl();
+  syncFilterControls();
   input.value = title ? `Similar to: ${title}` : `Similar to ${videoId}`;
   await startSearch();
 }
@@ -397,9 +527,13 @@ async function startSearch() {
     appendResults(payload.results || []);
 
     if (!state.results.length) {
-      toolbar.hidden = true;
+      toolbar.hidden = false;
       resultMeta.textContent = "";
-      setStatus("No matches. Try a different description or one of the examples.");
+      setStatus(
+        activeFilterCount()
+          ? "No matches for these filters. Clear filters or try a different description."
+          : "No matches. Try a different description or one of the examples.",
+      );
       return;
     }
 
@@ -477,6 +611,18 @@ rerankToggle.addEventListener("change", () => {
   else if (state.query) runSearch(state.query);
 });
 
+filtersToggle.addEventListener("click", () => {
+  setFiltersOpen(!state.filtersOpen);
+});
+
+filtersPanel.addEventListener("click", (event) => {
+  const chip = event.target.closest(".filter-chip");
+  if (!chip) return;
+  toggleFilter(chip.dataset.param, chip.dataset.value);
+});
+
+clearFiltersBtn.addEventListener("click", () => clearFilters());
+
 loadMoreBtn.addEventListener("click", () => loadMore());
 retryBtn.addEventListener("click", () => {
   state.pageError = false;
@@ -494,6 +640,16 @@ if (params.get("rerank") === "1" || params.get("rerank") === "true") {
   rerankToggle.checked = true;
   rerankNote.hidden = false;
 }
+state.curiosityType = parseSlugList(
+  params.get("curiosity_type"),
+  knownValues(FILTER_GROUPS[0].options),
+);
+state.scrollStopper = parseSlugList(
+  params.get("scroll_stopper"),
+  knownValues(FILTER_GROUPS[1].options),
+);
+if (activeFilterCount()) state.filtersOpen = true;
+renderFilterPanel();
 
 const similar = params.get("similar");
 const query = params.get("q");

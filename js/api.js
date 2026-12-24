@@ -7,8 +7,14 @@
  *
  * Expected contract
  * -----------------
- * GET {apiBase}/api/search?q=<query>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>
- * GET {apiBase}/api/similar?video_id=<id>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>
+ * GET {apiBase}/api/search?q=<query>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>&curiosity_type=<slugs>&scroll_stopper=<slugs>
+ * GET {apiBase}/api/similar?video_id=<id>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>&curiosity_type=<slugs>&scroll_stopper=<slugs>
+ *
+ * curiosity_type and scroll_stopper are optional comma-separated slug lists.
+ * Omit a param when that group has no selection. Within a group, selected
+ * values match ANY result tag. Across the two groups, a result must match ALL.
+ * Send the same filter params on the first request, later cursor requests,
+ * and exclude fallback requests.
  *
  * First request omits cursor. Later pages send the opaque next_cursor from the
  * previous response. If the search expired or the cursor is invalid, retry the
@@ -37,7 +43,9 @@
  *       "caption": "...",
  *       "labels": ["before/after split"],
  *       "rerank_score": 0.87,
- *       "rerank_reason": "..."                 // optional
+ *       "rerank_reason": "...",                // optional
+ *       "curiosity_types": ["transformation"], // slugs, may be empty
+ *       "scroll_stoppers": ["face", "money"]   // slugs, may be empty
  *     }
  *   ]
  * }
@@ -121,7 +129,14 @@ function normalizeResult(raw) {
       ? Number(raw.rerank_score)
       : null,
     rerank_reason: raw.rerank_reason ? String(raw.rerank_reason) : "",
+    curiosity_types: normalizeSlugs(raw.curiosity_types),
+    scroll_stoppers: normalizeSlugs(raw.scroll_stoppers),
   };
+}
+
+function normalizeSlugs(raw) {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map((item) => String(item).trim().toLowerCase()).filter(Boolean))];
 }
 
 function normalizePayload(payload) {
@@ -187,12 +202,26 @@ function pageParams(options) {
   };
   if (options.cursor) params.cursor = options.cursor;
   if (options.exclude?.length) params.exclude = options.exclude.join(",");
+  const curiosity = joinSlugs(options.curiosity_type);
+  const stoppers = joinSlugs(options.scroll_stopper);
+  if (curiosity) params.curiosity_type = curiosity;
+  if (stoppers) params.scroll_stopper = stoppers;
   return params;
+}
+
+function joinSlugs(value) {
+  const list = Array.isArray(value)
+    ? value
+    : String(value || "")
+        .split(",")
+        .map((item) => item.trim());
+  const slugs = [...new Set(list.map((item) => String(item).trim().toLowerCase()).filter(Boolean))];
+  return slugs.join(",");
 }
 
 /**
  * @param {string} query
- * @param {{ limit?: number, sort?: "match" | "outlier", rerank?: boolean, cursor?: string, exclude?: string[], signal?: AbortSignal }} [options]
+ * @param {{ limit?: number, sort?: "match" | "outlier", rerank?: boolean, cursor?: string, exclude?: string[], curiosity_type?: string[] | string, scroll_stopper?: string[] | string, signal?: AbortSignal }} [options]
  */
 export async function searchThumbnails(query, options = {}) {
   const q = String(query || "").trim();
@@ -214,7 +243,7 @@ export async function searchThumbnails(query, options = {}) {
 
 /**
  * @param {string} videoId
- * @param {{ limit?: number, sort?: "match" | "outlier", rerank?: boolean, cursor?: string, exclude?: string[], signal?: AbortSignal }} [options]
+ * @param {{ limit?: number, sort?: "match" | "outlier", rerank?: boolean, cursor?: string, exclude?: string[], curiosity_type?: string[] | string, scroll_stopper?: string[] | string, signal?: AbortSignal }} [options]
  */
 export async function searchSimilar(videoId, options = {}) {
   const id = String(videoId || "").trim();

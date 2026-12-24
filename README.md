@@ -22,6 +22,10 @@ Mock review queries:
 - `xyzzy` — empty state
 - `expire cursor` — the first next-page request expires, then the client retries with `exclude`
 
+## Filters
+
+The toolbar Filters control narrows a search by thumbnail type and scroll stoppers. Those lists live in `js/tag-config.js`. A shared link can include `curiosity_type` and `scroll_stopper` in the page URL.
+
 ### Switch to the live API
 
 ```
@@ -76,5 +80,5 @@ Thumbnails load directly from `https://i.ytimg.com/vi/<video_id>/hqdefault.jpg`.
 
 ## Unfinished on this branch
 
-- Filters (outlier score, views, subscriber range, publish date, video length, language) are reserved in the toolbar and not wired up.
+- Filters for outlier score, views, subscriber range, publish date, video length, and language are still reserved.
 - Live mode needs the backend routes above.
