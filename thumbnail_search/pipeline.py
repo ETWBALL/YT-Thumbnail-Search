@@ -213,3 +213,60 @@ def caption_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
 def tag_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
     """Re-run Gemma tagging on thumbnails already indexed."""
     return caption_indexed_thumbnails(force=force)
+
+
+def redo_reasoning_captions() -> dict[str, Any]:
+    """Redo stored captions that are model reasoning text, including cache entries."""
+    from thumbnail_search.caption import (
+        delete_cached_caption,
+        describe_thumbnail,
+        is_reasoning_caption,
+        list_reasoning_cache_ids,
+        vision_status,
+    )
+    from thumbnail_search.download import thumbnail_path
+    from thumbnail_search.store import open_table, rebuild_fts, update_caption
+
+    status = vision_status()
+    table = open_table()
+    rows = table.search().select(["video_id", "caption"]).limit(table.count_rows()).to_list()
+    bad_ids = {row["video_id"] for row in rows if is_reasoning_caption(row.get("caption"))}
+    bad_ids.update(list_reasoning_cache_ids())
+    redone = 0
+    failures = 0
+    for video_id in sorted(bad_ids):
+        delete_cached_caption(video_id)
+        if not status.get("available"):
+            update_caption(video_id, "", [], [], [])
+            failures += 1
+            continue
+        path = thumbnail_path(video_id)
+        if not path.exists():
+            failures += 1
+            continue
+        try:
+            described = describe_thumbnail(path, video_id=video_id, force=True)
+        except Exception:
+            update_caption(video_id, "", [], [], [])
+            failures += 1
+            continue
+        update_caption(
+            video_id,
+            described.get("caption") or "",
+            list(described.get("labels") or []),
+            list(described.get("curiosity_types") or []),
+            list(described.get("scroll_stoppers") or []),
+        )
+        redone += 1
+    if bad_ids:
+        rebuild_fts(open_table())
+    summary = stats()
+    summary.update(
+        {
+            "reasoning_captions_found": len(bad_ids),
+            "redone": redone,
+            "caption_failures": failures,
+            "vision": status,
+        }
+    )
+    return summary

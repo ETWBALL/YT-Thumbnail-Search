@@ -9,9 +9,24 @@ from xml.etree import ElementTree
 import feedparser
 import httpx
 
-from thumbnail_search.config import CHANNELS_PATH, RSS_INTERVAL_HOURS
-from thumbnail_search.pipeline import index_videos
+from thumbnail_search.caption import vision_available
+from thumbnail_search.config import (
+    CHANNELS_PATH,
+    OUTLIER_CUTOFF,
+    RSS_INTERVAL_HOURS,
+    VIEW_SETTLE_DAYS,
+)
+from thumbnail_search.favorites import resolve_favorites
+from thumbnail_search.pipeline import caption_indexed_thumbnails, index_videos
 from thumbnail_search.store import existing_video_ids, fetch_channel_videos, open_table, stats
+from thumbnail_search.updates import (
+    favorite_uploads_to_keep,
+    load_pending,
+    other_uploads_to_queue,
+    save_pending,
+    select_settled_outliers,
+    thin_curiosity_report,
+)
 
 ATOM = "{http://www.w3.org/2005/Atom}"
 YT = "{http://www.youtube.com/xml/schemas/2015}"
@@ -94,48 +109,100 @@ def fetch_channel_feed(channel_id: str) -> list[dict[str, Any]]:
     return videos
 
 
+def _enrich(video: dict[str, Any], existing_channel: list[dict[str, Any]]) -> dict[str, Any]:
+    video = dict(video)
+    video["subscriber_count"] = next(
+        (row.get("subscriber_count") for row in existing_channel if row.get("subscriber_count") is not None),
+        None,
+    )
+    video["language"] = next((row.get("language") for row in existing_channel if row.get("language")), None)
+    video["category"] = next((row.get("category") for row in existing_channel if row.get("category")), None)
+    return video
+
+
 def update_from_rss(channel_ids: list[str] | None = None) -> dict[str, Any]:
-    tracked = channel_ids or load_tracked_channels()
+    favorites = resolve_favorites()
+    favorite_ids = set(favorites.get("channel_ids") or [])
+    tracked = list(dict.fromkeys((channel_ids or load_tracked_channels()) + list(favorite_ids)))
     known = existing_video_ids()
-    new_videos: list[dict[str, Any]] = []
+    pending = load_pending()
+    pending_ids = {row["video_id"] for row in pending}
     feed_errors: list[dict[str, str]] = []
+    feeds: dict[str, list[dict[str, Any]]] = {}
 
     for channel_id in tracked:
         try:
-            feed_videos = fetch_channel_feed(channel_id)
+            feeds[channel_id] = fetch_channel_feed(channel_id)
         except Exception as exc:
             feed_errors.append({"channel_id": channel_id, "error": str(exc)})
-            continue
-        existing_channel = fetch_channel_videos(channel_id)
-        subscriber_count = next(
-            (row.get("subscriber_count") for row in existing_channel if row.get("subscriber_count") is not None),
-            None,
-        )
-        language = next((row.get("language") for row in existing_channel if row.get("language")), None)
-        category = next((row.get("category") for row in existing_channel if row.get("category")), None)
-        for video in feed_videos:
-            if video["video_id"] in known:
-                continue
-            video["subscriber_count"] = subscriber_count
-            video["language"] = language
-            video["category"] = category
-            new_videos.append(video)
-            known.add(video["video_id"])
 
+    favorite_new: list[dict[str, Any]] = []
+    newly_queued: list[dict[str, Any]] = []
+    latest_by_id: dict[str, dict[str, Any]] = {}
+    for channel_id, feed_videos in feeds.items():
+        existing_channel = fetch_channel_videos(channel_id) if known else []
+        enriched = [_enrich(video, existing_channel) for video in feed_videos]
+        for video in enriched:
+            latest_by_id[video["video_id"]] = video
+        favorite_new.extend(favorite_uploads_to_keep(enriched, favorite_ids, known))
+        newly_queued.extend(other_uploads_to_queue(enriched, favorite_ids, known, pending_ids))
+
+    for video in newly_queued:
+        pending.append(video)
+        pending_ids.add(video["video_id"])
+
+    refreshed_pending = []
+    for video in pending:
+        latest = latest_by_id.get(video["video_id"])
+        if latest:
+            video = {**video, "views": latest.get("views", video.get("views")), "title": latest.get("title") or video.get("title")}
+        refreshed_pending.append(video)
+
+    channel_context: list[dict[str, Any]] = []
+    for channel_id in {video["channel_id"] for video in refreshed_pending}:
+        channel_context.extend(fetch_channel_videos(channel_id))
+    keep, waiting, rejected = select_settled_outliers(
+        refreshed_pending,
+        channel_context,
+        cutoff=OUTLIER_CUTOFF,
+        settle_days=VIEW_SETTLE_DAYS,
+    )
+    save_pending(waiting)
+
+    to_index = favorite_new + keep
     indexed = {"indexed_now": 0}
-    if new_videos:
-        # Recompute outliers with the channel videos already stored plus the new uploads.
-        channel_context: list[dict[str, Any]] = []
-        for channel_id in {video["channel_id"] for video in new_videos}:
-            channel_context.extend(fetch_channel_videos(channel_id))
-        indexed = index_videos(channel_context + new_videos, overwrite=False)
+    if to_index:
+        context: list[dict[str, Any]] = []
+        for channel_id in {video["channel_id"] for video in to_index}:
+            context.extend(fetch_channel_videos(channel_id))
+        indexed = index_videos(context + to_index, overwrite=False)
+
+    caption_summary = None
+    if vision_available():
+        caption_summary = caption_indexed_thumbnails()
+
+    kept_rows = []
+    if keep:
+        from thumbnail_search.store import fetch_videos
+
+        kept_rows = list(fetch_videos([video["video_id"] for video in keep]).values())
+    type_report = thin_curiosity_report(kept_rows, key_available=vision_available())
 
     summary = stats()
     summary.update(
         {
             "checked_channels": len(tracked),
-            "new_videos": len(new_videos),
+            "favorite_channels": favorites,
+            "favorite_uploads_kept": len(favorite_new),
+            "queued_for_settle": len(newly_queued),
+            "waiting_for_views": len(waiting),
+            "kept_after_cutoff": len(keep),
+            "rejected_below_cutoff": len(rejected),
+            "outlier_cutoff": OUTLIER_CUTOFF,
+            "view_settle_days": VIEW_SETTLE_DAYS,
             "indexed_now": indexed.get("indexed_now", 0),
+            "captioning": caption_summary,
+            "curiosity_balance": type_report,
             "feed_errors": feed_errors,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }

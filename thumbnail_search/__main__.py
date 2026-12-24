@@ -34,6 +34,9 @@ def main(argv: list[str] | None = None) -> int:
     tag_parser = sub.add_parser("tag", help="Re-run curiosity and scroll-stopper tagging on indexed thumbnails")
     tag_parser.add_argument("--force", action="store_true", help="Ignore the caption cache and retag")
 
+    sub.add_parser("redo-captions", help="Redo stored captions that are model reasoning text")
+    sub.add_parser("resolve-favorites", help="Resolve favorites.txt entries to YouTube channel IDs")
+
     rss_parser = sub.add_parser("update-rss", help="Index new uploads from tracked channel RSS feeds")
     rss_parser.add_argument("--loop", action="store_true")
     rss_parser.add_argument("--interval-hours", type=float, default=6.0)
@@ -81,6 +84,18 @@ def main(argv: list[str] | None = None) -> int:
         from thumbnail_search.pipeline import tag_indexed_thumbnails
 
         print(json.dumps(tag_indexed_thumbnails(force=args.force), indent=2))
+        return 0
+
+    if args.command == "redo-captions":
+        from thumbnail_search.pipeline import redo_reasoning_captions
+
+        print(json.dumps(redo_reasoning_captions(), indent=2))
+        return 0
+
+    if args.command == "resolve-favorites":
+        from thumbnail_search.favorites import resolve_favorites
+
+        print(json.dumps(resolve_favorites(), indent=2))
         return 0
 
     if args.command == "update-rss":

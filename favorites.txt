@@ -1,0 +1,24 @@
+# Favorite channels. One channel name, handle, or link per line.
+# Adding a line is enough; the daily update resolves it to a channel ID.
+# Lines that start with # are comments.
+
+Brycent Off Script
+Field Notes by Brycent
+ermExplains
+GEN
+DevAnna
+Colin and Samir
+Mark Rober
+How Money Works
+JetBrains Academy
+IShowSpeed
+Aprilynne Alter
+dreadjordan
+Vinh Giang
+heyclicky
+Rob Walling
+David Perell
+Tuan Le
+viyaura
+Johnny Harris
+Davie Fogarty

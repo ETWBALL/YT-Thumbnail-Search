@@ -12,6 +12,7 @@ LANCEDB_DIR = DATA_DIR / "lancedb"
 THUMBNAIL_DIR = DATA_DIR / "thumbnails"
 MANIFEST_PATH = DATA_DIR / "index_manifest.json"
 CHANNELS_PATH = DATA_DIR / "tracked_channels.json"
+PENDING_PATH = DATA_DIR / "pending_uploads.json"
 SESSION_DB_PATH = DATA_DIR / "search_sessions.sqlite"
 RERANK_CACHE_PATH = DATA_DIR / "rerank_cache.sqlite"
 CAPTION_CACHE_PATH = DATA_DIR / "caption_cache.sqlite"
@@ -63,7 +64,9 @@ RERANK_MODEL = os.environ.get("THUMBNAIL_RERANK_MODEL", "gpt-4o-mini")
 
 API_HOST = os.environ.get("THUMBNAIL_API_HOST", "0.0.0.0")
 API_PORT = int(os.environ.get("THUMBNAIL_API_PORT", "8000"))
-RSS_INTERVAL_HOURS = float(os.environ.get("THUMBNAIL_RSS_INTERVAL_HOURS", "6"))
+RSS_INTERVAL_HOURS = float(os.environ.get("THUMBNAIL_RSS_INTERVAL_HOURS", "24"))
+OUTLIER_CUTOFF = float(os.environ.get("THUMBNAIL_OUTLIER_CUTOFF", "1.5"))
+VIEW_SETTLE_DAYS = int(os.environ.get("THUMBNAIL_VIEW_SETTLE_DAYS", "3"))
 
 FIXED_LABELS = [
     "before/after split",

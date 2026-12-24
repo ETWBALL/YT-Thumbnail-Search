@@ -81,6 +81,14 @@ python -m thumbnail_search tag --force
 
 `caption` and `tag` both fill captions, labels, `curiosity_types`, and `scroll_stoppers`. They do not rebuild embeddings or OCR. Results are cached by video id so a thumbnail is not captioned twice. Use `--force` after changing `tag_config.py`. Gemma requests can take about 9 to 35 seconds. HTTP 503 and other transient errors are retried with backoff.
 
+If a stored caption is model reasoning text, such as one starting with `The user wants`, redo those rows and their cache entries without rebuilding embeddings or OCR:
+
+```bash
+python -m thumbnail_search redo-captions
+```
+
+A response with no valid caption JSON is not stored and is not cached as a success, so it can be retried.
+
 The first run downloads SigLIP 2 weights and RapidOCR models.
 
 ## Run the API
@@ -177,14 +185,36 @@ python -m thumbnail_search stats
 
 ## New uploads
 
-Tracked channel ids are saved after indexing. A scheduled RSS check indexes only videos that are not already in LanceDB:
+Tracked channel ids are saved after indexing. Favorite channels are listed in `favorites.txt`, one channel name, handle, or link per line. Comments start with `#`. The daily update resolves each line to a channel ID and caches the resolution in `data/favorites_cache.json`. Adding a line is enough; no code change is required.
 
 ```bash
+python -m thumbnail_search resolve-favorites
 python -m thumbnail_search update-rss
-python -m thumbnail_search update-rss --loop --interval-hours 6
 ```
 
+Favorite channels keep every new upload. Other tracked channels are queued until views settle, then kept only if the outlier score is above the cutoff.
+
+Defaults, both overridable:
+
+- `THUMBNAIL_VIEW_SETTLE_DAYS=3` — wait this many days after upload before judging a non-favorite video
+- `THUMBNAIL_OUTLIER_CUTOFF=1.5` — keep a settled non-favorite video only if views / channel median is above this value
+
+The update output reports favorite resolution, queued videos, kept outliers, and curiosity-type balance. If one curiosity type is missing from the newly kept non-favorite thumbnails, that type is listed as thin. If `GEMINI_API_KEY` is missing, the output says the type balance could not be checked.
+
+When `GEMINI_API_KEY` is available, the update also fills captions and tags for newly indexed thumbnails.
+
 Feeds are read from `https://www.youtube.com/feeds/videos.xml?channel_id=<channel id>`. Search results load thumbnail images from YouTube.
+
+### Daily launchd job on macOS
+
+The backend is meant to run on a MacBook. A launchd job is included but not installed automatically.
+
+```bash
+bash backend/launchd/install.sh
+bash backend/launchd/uninstall.sh
+```
+
+The job runs `python -m thumbnail_search update-rss` every day at 09:00. If the Mac is asleep at that time, launchd runs the missed calendar job after the Mac wakes. Logs go to `data/update-rss.log`.
 
 ## Dataset attribution
 

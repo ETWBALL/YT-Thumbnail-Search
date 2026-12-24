@@ -30,6 +30,14 @@ UNAVAILABLE_REASON = (
     "GEMINI_API_KEY is not available. Caption, labels, curiosity types, and "
     "scroll stoppers were left empty rather than invented."
 )
+REASONING_PREFIXES = (
+    "The user wants",
+    "The user wants a description",
+)
+
+
+class CaptionParseError(RuntimeError):
+    """Raised when a model response has no usable caption JSON."""
 TRANSIENT_STATUS = {408, 429, 500, 502, 503, 504}
 
 EMPTY_DESCRIPTION = {
@@ -158,22 +166,53 @@ def _prompt() -> str:
     )
 
 
-def _parse_caption_payload(content: str) -> dict[str, Any]:
-    text = (content or "").strip()
-    if text.startswith("```"):
-        text = text.strip("`")
-        if text.lower().startswith("json"):
-            text = text[4:].strip()
+def is_reasoning_caption(caption: str | None) -> bool:
+    text = (caption or "").strip()
+    return any(text.startswith(prefix) for prefix in REASONING_PREFIXES)
+
+
+def _strip_fences(text: str) -> str:
+    cleaned = (text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned[3:]
+        if cleaned.lower().startswith("json"):
+            cleaned = cleaned[4:]
+        if cleaned.endswith("```"):
+            cleaned = cleaned[:-3]
+    return cleaned.strip()
+
+
+def extract_caption_json(content: str) -> dict[str, Any] | None:
+    """Return the first JSON object that contains a caption, if one exists."""
+    text = _strip_fences(content)
+    if not text:
+        return None
+    decoder = json.JSONDecoder()
     try:
         parsed = json.loads(text)
+        if isinstance(parsed, dict) and str(parsed.get("caption") or "").strip():
+            return parsed
     except json.JSONDecodeError:
-        return {
-            "caption": text[:240],
-            "labels": [],
-            "curiosity_types": [],
-            "scroll_stoppers": [],
-        }
+        pass
+    for index, char in enumerate(text):
+        if char != "{":
+            continue
+        try:
+            parsed, _ = decoder.raw_decode(text[index:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict) and str(parsed.get("caption") or "").strip():
+            return parsed
+    return None
+
+
+def _parse_caption_payload(content: str) -> dict[str, Any]:
+    parsed = extract_caption_json(content)
+    if parsed is None:
+        raise CaptionParseError("Gemini response did not contain a JSON object with a caption")
     caption = str(parsed.get("caption") or "").strip()
+    if not caption or is_reasoning_caption(caption):
+        raise CaptionParseError("Gemini response caption was empty or reasoning text")
     raw_labels = parsed.get("labels") or []
     allowed = {label.lower(): label for label in FIXED_LABELS}
     labels: list[str] = []
@@ -194,7 +233,13 @@ def _extract_text(payload: dict[str, Any]) -> str:
     if not candidates:
         raise RuntimeError("Gemini caption response contained no candidates")
     parts = (((candidates[0] or {}).get("content") or {}).get("parts")) or []
-    texts = [str(part.get("text") or "") for part in parts if part.get("text")]
+    texts = []
+    for part in parts:
+        if part.get("thought") is True or part.get("reasoning") is True:
+            continue
+        text = str(part.get("text") or "")
+        if text:
+            texts.append(text)
     return "\n".join(texts).strip()
 
 
@@ -258,7 +303,7 @@ def describe_thumbnail(path: Path, video_id: str | None = None, force: bool = Fa
     """
     if video_id and not force:
         cached = get_cached_caption(video_id)
-        if cached is not None:
+        if cached is not None and cached.get("caption") and not is_reasoning_caption(cached.get("caption")):
             return {
                 "caption": cached["caption"],
                 "labels": cached["labels"],
@@ -273,3 +318,15 @@ def describe_thumbnail(path: Path, video_id: str | None = None, force: bool = Fa
     if video_id:
         set_cached_caption(video_id, description)
     return description
+
+
+def delete_cached_caption(video_id: str) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM captions WHERE video_id = ?", (video_id,))
+        conn.commit()
+
+
+def list_reasoning_cache_ids() -> list[str]:
+    with _connect() as conn:
+        rows = conn.execute("SELECT video_id, caption FROM captions").fetchall()
+    return [video_id for video_id, caption in rows if is_reasoning_caption(caption)]
