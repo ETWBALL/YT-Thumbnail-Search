@@ -1,6 +1,8 @@
 import { config, isMockMode } from "./config.js";
 import {
   SearchExpiredError,
+  searchByCursor,
+  searchByImage,
   searchSimilar,
   searchThumbnails,
   thumbnailUrl,
@@ -50,6 +52,20 @@ const filtersToggle = document.getElementById("filters-toggle");
 const filtersPanel = document.getElementById("filters-panel");
 const filterCount = document.getElementById("filter-count");
 const clearFiltersBtn = document.getElementById("clear-filters");
+const imageInput = document.getElementById("image-input");
+const uploadError = document.getElementById("upload-error");
+const uploadPreview = document.getElementById("upload-preview");
+const uploadPreviewImage = document.getElementById("upload-preview-image");
+const uploadPreviewName = document.getElementById("upload-preview-name");
+const uploadClear = document.getElementById("upload-clear");
+const dropOverlay = document.getElementById("drop-overlay");
+
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = {
+  "image/jpeg": [".jpg", ".jpeg"],
+  "image/png": [".png"],
+  "image/webp": [".webp"],
+};
 
 const REASON_LABELS = {
   image: "Image",
@@ -63,6 +79,9 @@ const state = {
   query: "",
   similarId: "",
   similarTitle: "",
+  imageSearch: false,
+  imageFile: null,
+  imageUrl: "",
   sort: "match",
   rerank: false,
   filtersOpen: false,
@@ -210,7 +229,7 @@ function syncFilterControls() {
   filterCount.textContent = String(count);
   clearFiltersBtn.hidden = count === 0;
   filtersToggle.setAttribute("aria-expanded", state.filtersOpen ? "true" : "false");
-  const searchActive = Boolean(state.query || state.similarId);
+  const searchActive = Boolean(state.query || state.similarId || state.imageSearch);
   filtersPanel.hidden = !state.filtersOpen || !searchActive;
   for (const chip of filtersPanel.querySelectorAll(".filter-chip")) {
     const selected = selectedFor(chip.dataset.param);
@@ -225,7 +244,8 @@ function setFiltersOpen(open) {
 
 function rerunCurrentSearch() {
   writeUrl();
-  if (state.similarId) runSimilar(state.similarId, state.similarTitle);
+  if (state.imageSearch && state.imageFile) runImageSearch(state.imageFile);
+  else if (state.similarId) runSimilar(state.similarId, state.similarTitle);
   else if (state.query) runSearch(state.query);
 }
 
@@ -266,7 +286,7 @@ function renderTagRow(wrap, container, slugs, field) {
 
 function updateMeta() {
   const count = state.results.length;
-  if (state.similarId) {
+  if (state.similarId || state.imageSearch) {
     resultMeta.textContent = `${count} similar thumbnail${count === 1 ? "" : "s"}`;
     return;
   }
@@ -451,6 +471,15 @@ function requestOptions(extra = {}) {
 }
 
 async function fetchPage(extra = {}) {
+  if (state.imageSearch && state.imageFile) {
+    if (extra.cursor) {
+      return searchByCursor(extra.cursor, {
+        limit: config.defaultLimit,
+        signal: state.abort.signal,
+      });
+    }
+    return searchByImage(state.imageFile, requestOptions(extra));
+  }
   if (state.similarId) {
     return searchSimilar(state.similarId, requestOptions(extra));
   }
@@ -468,8 +497,100 @@ async function fetchPageWithFallback(extra = {}) {
   }
 }
 
+function fileExtension(name) {
+  const match = String(name || "").toLowerCase().match(/(\.[a-z0-9]+)$/);
+  return match ? match[1] : "";
+}
+
+function setUploadError(message) {
+  uploadError.hidden = !message;
+  uploadError.textContent = message || "";
+}
+
+function clearImageSearch({ resetInput = true } = {}) {
+  if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
+  state.imageSearch = false;
+  state.imageFile = null;
+  state.imageUrl = "";
+  uploadPreview.hidden = true;
+  uploadPreviewImage.removeAttribute("src");
+  uploadPreviewName.textContent = "";
+  if (resetInput) imageInput.value = "";
+}
+
+function showImagePreview(file, url) {
+  uploadPreview.hidden = false;
+  uploadPreviewImage.src = url;
+  uploadPreviewName.textContent = file.name || "Pasted image";
+}
+
+function namedImageFile(file) {
+  if (file?.name && fileExtension(file.name)) return file;
+  const type = String(file?.type || "").toLowerCase();
+  const extension = type === "image/png" ? ".png" : type === "image/webp" ? ".webp" : ".jpg";
+  return new File([file], `pasted-image${extension}`, { type: file.type });
+}
+
+async function readImageFile(file) {
+  const type = String(file?.type || "").toLowerCase();
+  const extension = fileExtension(file?.name);
+  const allowedExtensions = ALLOWED_IMAGE_TYPES[type];
+  if (!allowedExtensions || !allowedExtensions.includes(extension)) {
+    throw new Error("Use a JPG, PNG, or WebP image.");
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    throw new Error("That image is larger than 8 MB.");
+  }
+
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    if (!image.naturalWidth || !image.naturalHeight) {
+      throw new Error("unreadable");
+    }
+  } catch {
+    URL.revokeObjectURL(url);
+    throw new Error("That image could not be read.");
+  }
+  return url;
+}
+
+async function handleImageFile(file) {
+  if (!file) return;
+  setUploadError("");
+  const named = namedImageFile(file);
+  try {
+    const url = await readImageFile(named);
+    file = named;
+    if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
+    state.imageFile = file;
+    state.imageUrl = url;
+    state.imageSearch = true;
+    showImagePreview(file, url);
+    await runImageSearch(file);
+  } catch (error) {
+    setUploadError(error?.message || "That image could not be used.");
+  }
+}
+
+async function runImageSearch(file) {
+  state.imageSearch = true;
+  state.imageFile = file;
+  state.query = "";
+  state.similarId = "";
+  state.similarTitle = "";
+  input.value = "";
+  writeUrl();
+  syncFilterControls();
+  await startSearch();
+}
+
 async function runSearch(query) {
   const q = query.trim();
+  clearImageSearch();
+  setUploadError("");
   state.query = q;
   state.similarId = "";
   state.similarTitle = "";
@@ -490,6 +611,8 @@ async function runSearch(query) {
 }
 
 async function runSimilar(videoId, title = "") {
+  clearImageSearch();
+  setUploadError("");
   state.similarId = videoId;
   state.similarTitle = title;
   state.query = "";
@@ -598,17 +721,67 @@ chips.addEventListener("click", (event) => {
 
 sortSelect.addEventListener("change", () => {
   state.sort = sortSelect.value;
-  writeUrl();
-  if (state.similarId) runSimilar(state.similarId, state.similarTitle);
-  else if (state.query) runSearch(state.query);
+  rerunCurrentSearch();
 });
 
 rerankToggle.addEventListener("change", () => {
   state.rerank = rerankToggle.checked;
   rerankNote.hidden = !state.rerank;
-  writeUrl();
-  if (state.similarId) runSimilar(state.similarId, state.similarTitle);
-  else if (state.query) runSearch(state.query);
+  rerunCurrentSearch();
+});
+
+imageInput.addEventListener("change", () => {
+  handleImageFile(imageInput.files?.[0]);
+});
+
+uploadClear.addEventListener("click", () => {
+  clearImageSearch();
+  setUploadError("");
+  resetResults();
+  toolbar.hidden = true;
+  pager.hidden = true;
+  setStatus("");
+  syncFilterControls();
+  input.focus();
+});
+
+function setDropActive(active) {
+  document.body.classList.toggle("drop-target", active);
+  dropOverlay.hidden = !active;
+}
+
+window.addEventListener("dragenter", (event) => {
+  if (![...event.dataTransfer.types].includes("Files")) return;
+  event.preventDefault();
+  setDropActive(true);
+});
+
+window.addEventListener("dragover", (event) => {
+  if (![...event.dataTransfer.types].includes("Files")) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "copy";
+  setDropActive(true);
+});
+
+window.addEventListener("dragleave", (event) => {
+  if (event.relatedTarget) return;
+  setDropActive(false);
+});
+
+window.addEventListener("drop", (event) => {
+  if (![...event.dataTransfer.types].includes("Files")) return;
+  event.preventDefault();
+  setDropActive(false);
+  handleImageFile(event.dataTransfer.files?.[0]);
+});
+
+window.addEventListener("paste", (event) => {
+  const items = [...(event.clipboardData?.items || [])];
+  const imageItem = items.find((item) => item.kind === "file" && item.type.startsWith("image/"));
+  const file = imageItem?.getAsFile() || [...(event.clipboardData?.files || [])][0];
+  if (!file) return;
+  event.preventDefault();
+  handleImageFile(file);
 });
 
 filtersToggle.addEventListener("click", () => {

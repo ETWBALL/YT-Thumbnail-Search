@@ -286,6 +286,8 @@ export async function mockSearch(query, options = {}) {
     return pageFromSession(session, options);
   }
 
+  if (!q) return { search_id: null, next_cursor: null, results: [] };
+
   const tokens = tokenize(q);
   const ranked = [];
   for (const item of MOCK_CATALOG) {
@@ -331,6 +333,42 @@ export async function mockSimilar(videoId, options = {}) {
       );
     })
     .filter((result) => result && matchesFilters(result, options));
+
+  const session = newSession(applySort(ranked, options.sort, rerank));
+  return pageFromSession(session, { ...options, cursor: null });
+}
+
+export async function mockImageSearch(file, options = {}) {
+  const rerank = Boolean(options.rerank);
+  await delay(rerank ? config.mockRerankDelayMs : config.mockDelayMs, options.signal);
+
+  if (options.cursor) {
+    const session = sessionFromCursor(options.cursor);
+    return pageFromSession(session, options);
+  }
+
+  const name = String(file?.name || "upload")
+    .toLowerCase()
+    .replace(/\.[a-z0-9]+$/, "");
+  const tokens = tokenize(name);
+  const ranked = [];
+
+  for (const item of MOCK_CATALOG) {
+    const hay = `${item.title} ${item.caption} ${(item.labels || []).join(" ")} ${(item.tags || []).join(" ")}`;
+    const shared = tokens.filter((token) => includesToken(hay, token)).length;
+    const spread = (hashId(`${name}:${item.video_id}`) % 80) / 400;
+    const result = toResult(
+      item,
+      {
+        match: "visual",
+        match_reasons: shared ? ["image", "label"] : ["image"],
+        matched_terms: [],
+        score: Math.min(0.98, 0.42 + shared * 0.14 + spread),
+      },
+      rerank,
+    );
+    if (matchesFilters(result, options)) ranked.push(result);
+  }
 
   const session = newSession(applySort(ranked, options.sort, rerank));
   return pageFromSession(session, { ...options, cursor: null });

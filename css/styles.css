@@ -120,7 +120,7 @@ main {
   box-shadow: var(--shadow);
 }
 
-.search input {
+.search input[type="search"] {
   flex: 1;
   min-width: 0;
   border: 0;
@@ -130,6 +130,125 @@ main {
   font-size: 16px;
   padding: 12px 14px;
   outline: none;
+}
+
+.search-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.upload-button,
+.upload-preview button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0 14px;
+  background: var(--bg-card);
+  color: var(--text);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.upload-button:focus-within {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+.upload-hint,
+.upload-error {
+  margin: 10px auto 0;
+  max-width: 720px;
+  font-size: 13px;
+}
+
+.upload-hint {
+  color: var(--muted);
+}
+
+.upload-error {
+  color: #ffb4b4;
+}
+
+.upload-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 720px;
+  margin: 14px auto 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-elev);
+  text-align: left;
+}
+
+.upload-preview img {
+  width: 112px;
+  height: 63px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #2a2f3a;
+}
+
+.upload-preview-copy {
+  min-width: 0;
+}
+
+.upload-preview-label,
+#upload-preview-name {
+  margin: 0;
+}
+
+.upload-preview-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#upload-preview-name {
+  margin: 2px 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-preview button {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.drop-overlay {
+  position: fixed;
+  inset: 16px;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent-2);
+  border-radius: 18px;
+  background: rgba(14, 15, 18, 0.82);
+  color: var(--text);
+  font-weight: 700;
+  pointer-events: none;
+}
+
+body.drop-target .search {
+  border-color: var(--accent-2);
 }
 
 .search button,
@@ -644,8 +763,18 @@ main {
     flex-direction: column;
   }
 
-  .search button {
+  .search-actions {
+    width: 100%;
+  }
+
+  .search button,
+  .upload-button {
+    flex: 1;
     height: 44px;
+  }
+
+  .upload-preview {
+    align-items: flex-start;
   }
 
   .toolbar {

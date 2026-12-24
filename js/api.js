@@ -10,6 +10,19 @@
  * GET {apiBase}/api/search?q=<query>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>&curiosity_type=<slugs>&scroll_stopper=<slugs>
  * GET {apiBase}/api/similar?video_id=<id>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>&curiosity_type=<slugs>&scroll_stopper=<slugs>
  *
+ * Image search:
+ * POST {apiBase}/api/search-image?limit=36&sort=match|outlier&rerank=true|false&curiosity_type=<slugs>&scroll_stopper=<slugs>
+ * multipart/form-data with the file in field `image`.
+ * Response shape matches /api/search: { search_id, next_cursor, results }.
+ * Later pages: GET {apiBase}/api/search?cursor=<next_cursor>&limit=36
+ * The saved search session holds the ranked list.
+ * If that cursor expires (HTTP 410, or HTTP 400 search_expired/invalid_cursor),
+ * re-POST the same image to /api/search-image with exclude=<ids> plus the same
+ * sort, rerank, and filters. Do not retry an image search through the cursor.
+ * Image errors:
+ *   HTTP 400 or 415 with { "error": "unsupported_image_type" }
+ *   HTTP 413 with { "error": "image_too_large" }
+ *
  * curiosity_type and scroll_stopper are optional comma-separated slug lists.
  * Omit a param when that group has no selection. Within a group, selected
  * values match ANY result tag. Across the two groups, a result must match ALL.
@@ -55,7 +68,7 @@
  */
 
 import { config, isMockMode } from "./config.js";
-import { mockSearch, mockSimilar } from "./mock.js";
+import { mockImageSearch, mockSearch, mockSimilar } from "./mock.js";
 
 const MATCH_REASONS = new Set(["image", "ocr", "caption", "label", "title"]);
 
@@ -183,15 +196,27 @@ async function request(path, params, signal) {
   }
 
   if (!response.ok) {
-    if (isExpiredPayload(response.status, payload)) {
-      throw new SearchExpiredError();
-    }
-    throw new SearchApiError(`Search API returned ${response.status}.`, {
-      status: response.status,
-    });
+    throwApiError(response.status, payload);
   }
 
   return normalizePayload(payload);
+}
+
+function throwApiError(status, payload) {
+  if (isExpiredPayload(status, payload)) {
+    throw new SearchExpiredError();
+  }
+  const code = payload?.error || payload?.code || "";
+  const message =
+    payload?.message ||
+    (code === "unsupported_image_type"
+      ? "That file is not a supported image. Use JPG, PNG, or WebP."
+      : code === "image_too_large"
+        ? "That image is larger than 8 MB."
+        : code
+          ? String(code)
+          : `Search API returned ${status}.`);
+  throw new SearchApiError(message, { status, code });
 }
 
 function pageParams(options) {
@@ -263,6 +288,87 @@ export async function searchSimilar(videoId, options = {}) {
   return request(
     "/api/similar",
     { video_id: id, ...pageParams(options) },
+    options.signal,
+  );
+}
+
+/**
+ * @param {Blob} file
+ * @param {{ limit?: number, sort?: "match" | "outlier", rerank?: boolean, exclude?: string[], curiosity_type?: string[] | string, scroll_stopper?: string[] | string, signal?: AbortSignal }} [options]
+ */
+export async function searchByImage(file, options = {}) {
+  if (!file) return { search_id: null, next_cursor: null, results: [] };
+
+  if (isMockMode()) {
+    try {
+      return normalizePayload(
+        await mockImageSearch(file, { ...options, limit: options.limit ?? config.defaultLimit }),
+      );
+    } catch (error) {
+      if (error?.name === "SearchExpiredError") throw new SearchExpiredError(error.message);
+      throw error;
+    }
+  }
+
+  const params = pageParams({ ...options, cursor: undefined });
+  const url = apiUrl("/api/search-image", params);
+  const body = new FormData();
+  body.append("image", file, file.name || "upload");
+
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { Accept: "application/json" },
+      body,
+      signal: options.signal,
+    });
+  } catch (cause) {
+    if (cause?.name === "AbortError") throw cause;
+    throw new SearchApiError("Could not reach the search API.", { cause });
+  }
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch (cause) {
+    throw new SearchApiError(
+      response.ok ? "Search API returned invalid JSON." : `Search API returned ${response.status}.`,
+      { status: response.status, cause },
+    );
+  }
+
+  if (!response.ok) throwApiError(response.status, payload);
+  return normalizePayload(payload);
+}
+
+/**
+ * Later page of a saved search session, including an image search.
+ * @param {string} cursor
+ * @param {{ limit?: number, signal?: AbortSignal }} [options]
+ */
+export async function searchByCursor(cursor, options = {}) {
+  const next = String(cursor || "").trim();
+  if (!next) return { search_id: null, next_cursor: null, results: [] };
+
+  if (isMockMode()) {
+    try {
+      return normalizePayload(
+        await mockSearch("", {
+          cursor: next,
+          limit: options.limit ?? config.defaultLimit,
+          signal: options.signal,
+        }),
+      );
+    } catch (error) {
+      if (error?.name === "SearchExpiredError") throw new SearchExpiredError(error.message);
+      throw error;
+    }
+  }
+
+  return request(
+    "/api/search",
+    { cursor: next, limit: options.limit ?? config.defaultLimit },
     options.signal,
   );
 }

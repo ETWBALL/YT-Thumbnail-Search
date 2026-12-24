@@ -40,8 +40,30 @@
             placeholder="a before and after split, black cat, money falling…"
             enterkeyhint="search"
           />
-          <button type="submit">Search</button>
+          <div class="search-actions">
+            <label class="upload-button">
+              Upload image
+              <input
+                id="image-input"
+                class="file-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+              />
+            </label>
+            <button type="submit">Search</button>
+          </div>
         </form>
+        <p class="upload-hint">JPG, PNG, or WebP up to 8 MB. You can also drop or paste an image.</p>
+        <p class="upload-error" id="upload-error" role="alert" hidden></p>
+        <div class="upload-preview" id="upload-preview" hidden>
+          <img id="upload-preview-image" alt="Uploaded thumbnail preview" />
+          <div class="upload-preview-copy">
+            <p class="upload-preview-label">Searching with this image</p>
+            <p id="upload-preview-name"></p>
+            <button type="button" id="upload-clear">Remove image</button>
+          </div>
+        </div>
+        <div class="drop-overlay" id="drop-overlay" hidden>Drop a JPG, PNG, or WebP image to search</div>
 
         <div class="chips" id="example-chips" aria-label="Example searches">
           <button type="button" data-query="before and after split">

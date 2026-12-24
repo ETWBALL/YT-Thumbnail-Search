@@ -26,6 +26,8 @@ Mock review queries:
 
 The toolbar Filters control narrows a search by thumbnail type and scroll stoppers. Those lists live in `js/tag-config.js`. A shared link can include `curiosity_type` and `scroll_stopper` in the page URL.
 
+Upload image, or drop or paste a JPG, PNG, or WebP up to 8 MB, to search by thumbnail. Mock mode returns sample visual matches for any accepted image.
+
 ### Switch to the live API
 
 ```
