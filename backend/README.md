@@ -106,10 +106,29 @@ A response with no valid caption JSON is not stored and is not cached as a succe
 
 The first run downloads SigLIP 2 weights and RapidOCR models.
 
+## Run everything with one command
+
+The backend checkout is the repo root. The search page lives on `ui/search-page` in a separate worktree.
+
+From the backend repo root:
+
+```bash
+git worktree add ../YT-Thumbnail-Search-ui ui/search-page
+bash backend/start.sh
+```
+
+`backend/start.sh` starts the API with `.venv/bin/python -m thumbnail_search serve --port 8000` and serves the UI folder with `python3 -m http.server 8080`. The default UI folder is `../YT-Thumbnail-Search-ui` relative to the repo root. Set `THUMBNAIL_UI_DIR` to use a different folder.
+
+When `/health` responds, the script opens `http://localhost:8080/?mode=live&api=http://localhost:8000`.
+
+Stop both servers with Ctrl+C.
+
+The script exits with a clear message if `.venv/bin/python` is missing, the UI folder is missing, or port 8000 or 8080 is already in use.
+
 ## Run the API
 
 ```bash
-python -m thumbnail_search serve --host 0.0.0.0 --port 8000
+.venv/bin/python -m thumbnail_search serve --host 0.0.0.0 --port 8000
 ```
 
 ### Search page contract
