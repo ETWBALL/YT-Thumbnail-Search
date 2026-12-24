@@ -115,7 +115,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.loop:
             run_rss_loop(args.interval_hours)
             return 0
-        print(json.dumps(update_from_rss(), indent=2))
+        try:
+            print(json.dumps(update_from_rss(), indent=2))
+        except Exception as exc:
+            from thumbnail_search.store import StorageConfigError
+
+            if isinstance(exc, StorageConfigError):
+                print(str(exc), file=sys.stderr)
+                return 2
+            raise
         return 0
 
     if args.command == "stats":

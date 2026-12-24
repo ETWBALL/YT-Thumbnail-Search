@@ -103,15 +103,13 @@ def storage_uri() -> str:
 def validate_storage_config() -> None:
     if not config.r2_enabled():
         return
-    missing = [
-        name
-        for name, value in (
-            ("R2_ACCOUNT_ID", config.R2_ACCOUNT_ID),
-            ("R2_ACCESS_KEY_ID", config.R2_ACCESS_KEY_ID),
-            ("R2_SECRET_ACCESS_KEY", config.R2_SECRET_ACCESS_KEY),
-        )
-        if not value
+    required = [
+        ("R2_ACCESS_KEY_ID", config.R2_ACCESS_KEY_ID),
+        ("R2_SECRET_ACCESS_KEY", config.R2_SECRET_ACCESS_KEY),
     ]
+    if not config.THUMBNAIL_S3_ENDPOINT:
+        required.insert(0, ("R2_ACCOUNT_ID", config.R2_ACCOUNT_ID))
+    missing = [name for name, value in required if not value]
     if missing:
         raise StorageConfigError(
             "THUMBNAIL_LANCEDB_URI is set, but these R2 settings are missing: "
@@ -125,8 +123,8 @@ def storage_options() -> dict[str, str] | None:
     if not config.r2_enabled():
         return None
     validate_storage_config()
-    endpoint = f"https://{config.R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-    return {
+    endpoint = config.THUMBNAIL_S3_ENDPOINT or f"https://{config.R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+    options = {
         "aws_access_key_id": config.R2_ACCESS_KEY_ID,
         "aws_secret_access_key": config.R2_SECRET_ACCESS_KEY,
         "aws_endpoint": endpoint,
@@ -134,6 +132,11 @@ def storage_options() -> dict[str, str] | None:
         "aws_region": config.R2_REGION,
         "region": config.R2_REGION,
     }
+    if config.THUMBNAIL_S3_ALLOW_HTTP or endpoint.startswith("http://"):
+        options["allow_http"] = "true"
+        options["aws_allow_http"] = "true"
+        options["aws_virtual_hosted_style_request"] = "false"
+    return options
 
 
 def _safe_storage_error(exc: Exception) -> StorageConfigError:
@@ -159,7 +162,7 @@ def connect():
     try:
         db = lancedb.connect(storage_uri(), **kwargs)
         if config.r2_enabled():
-            db.table_names()
+            db.list_tables()
     except StorageConfigError:
         _CONNECT_CALLS -= 1
         raise
@@ -281,12 +284,39 @@ def write_records(records: list[dict[str, Any]], overwrite: bool = False, rebuil
     return open_table()
 
 
+def _fts_index_current(table) -> bool:
+    rows = table.count_rows()
+    try:
+        indices = table.list_indices()
+    except Exception:
+        return False
+    for item in indices:
+        index_type = str(getattr(item, "index_type", "") or "")
+        columns = list(getattr(item, "columns", None) or [])
+        if index_type.upper() != "FTS" and "search_text" not in columns and "ocr_text" not in columns:
+            continue
+        try:
+            stats = table.index_stats(item.name)
+        except Exception:
+            stats = None
+        if stats is None:
+            continue
+        unindexed = int(getattr(stats, "num_unindexed_rows", rows) or 0)
+        indexed = int(getattr(stats, "num_indexed_rows", 0) or 0)
+        if unindexed == 0 and indexed >= rows:
+            return True
+    return False
+
+
 def finalize_writes(*, compact: bool = False) -> dict[str, Any]:
     table = open_table()
-    rebuild_fts(table)
-    index_status = ensure_vector_index(table)
+    if not _fts_index_current(table):
+        rebuild_fts(table)
+        table = refresh_table()
     if compact:
         maintain_table(table)
+        table = refresh_table()
+    index_status = ensure_vector_index(table, allow_inplace=compact)
     refresh_table()
     return index_status
 
@@ -570,7 +600,7 @@ def text_search(
             seen.add(item["video_id"])
             if len(hits) >= limit:
                 return hits[:limit]
-    if len(hits) < limit:
+    if len(hits) < config.LIKE_FALLBACK_MIN_HITS:
         for text in queries:
             for extra in substring_text_search(text, limit, filters=filters):
                 if extra["video_id"] not in seen:
@@ -628,16 +658,80 @@ def cosine_similarity(query_vector: np.ndarray, embedding: Any) -> float:
     return float(np.dot(query_vector, vector) / denom)
 
 
-def ensure_vector_index(table=None) -> dict[str, Any]:
+def _embedding_index_name(table) -> str | None:
+    try:
+        indices = table.list_indices()
+    except Exception:
+        return None
+    for item in indices:
+        columns = list(getattr(item, "columns", None) or [])
+        name = getattr(item, "name", None) or ""
+        if "embedding" in columns or str(name).startswith("embedding"):
+            return str(name)
+    return None
+
+
+def _vector_index_coverage(table) -> dict[str, Any]:
+    rows = table.count_rows()
+    name = _embedding_index_name(table)
+    if not name:
+        return {"present": False, "current": False, "rows": rows, "unindexed": rows}
+    stats = None
+    try:
+        stats = table.index_stats(name)
+    except Exception:
+        stats = None
+    indexed = int(getattr(stats, "num_indexed_rows", 0) or 0) if stats is not None else 0
+    unindexed = int(getattr(stats, "num_unindexed_rows", rows) or 0) if stats is not None else rows
+    current = stats is not None and unindexed == 0 and indexed >= rows
+    return {
+        "present": True,
+        "current": current,
+        "rows": rows,
+        "indexed": indexed,
+        "unindexed": unindexed,
+        "name": name,
+    }
+
+
+def ensure_vector_index(table=None, *, allow_inplace: bool = False) -> dict[str, Any]:
     table = table or open_table()
     rows = table.count_rows()
     if rows < config.VECTOR_INDEX_MIN_ROWS:
         return {
             "built": False,
+            "skipped": True,
             "rows": rows,
             "threshold": config.VECTOR_INDEX_MIN_ROWS,
             "reason": "table is below the vector-index row threshold",
         }
+    coverage = _vector_index_coverage(table)
+    if coverage["current"]:
+        return {
+            "built": False,
+            "skipped": True,
+            "rows": rows,
+            "threshold": config.VECTOR_INDEX_MIN_ROWS,
+            "reason": "vector index already covers every row",
+            "index_type": "IVF_PQ",
+            "metric": "cosine",
+        }
+    if allow_inplace and coverage["present"] and hasattr(table, "optimize"):
+        table.optimize()
+        refresh_table()
+        table = open_table()
+        coverage = _vector_index_coverage(table)
+        if coverage["current"]:
+            return {
+                "built": False,
+                "updated": True,
+                "skipped": False,
+                "rows": rows,
+                "threshold": config.VECTOR_INDEX_MIN_ROWS,
+                "reason": "updated the existing vector index in place",
+                "index_type": "IVF_PQ",
+                "metric": "cosine",
+            }
     num_sub_vectors = 48 if EMBED_DIM % 48 == 0 else 32
     table.create_index(
         metric="cosine",
@@ -649,6 +743,7 @@ def ensure_vector_index(table=None) -> dict[str, Any]:
     refresh_table()
     return {
         "built": True,
+        "skipped": False,
         "rows": rows,
         "threshold": config.VECTOR_INDEX_MIN_ROWS,
         "index_type": "IVF_PQ",
@@ -668,41 +763,113 @@ def maintain_table(table=None) -> None:
         table.cleanup_old_versions(older_than=retention)
 
 
+RECALL_TEXT_QUERIES = [
+    "black cat",
+    "before and after split",
+    "shocked face",
+    "a pile of money",
+    "red arrow pointing at a chart",
+]
+
+
+def _mean(values: list[float]) -> float:
+    return float(sum(values) / len(values)) if values else 0.0
+
+
+def _recall_for_vector(
+    vector: np.ndarray,
+    k: int,
+    *,
+    exclude_id: str | None = None,
+) -> tuple[float | None, list[float]]:
+    fetch = k + (1 if exclude_id else 0)
+    exact_hits = vector_search(vector, fetch, exact=True)
+    indexed_hits = vector_search(vector, fetch, exact=False)
+    if exclude_id:
+        exact_hits = [hit for hit in exact_hits if hit["video_id"] != exclude_id][:k]
+        indexed_hits = [hit for hit in indexed_hits if hit["video_id"] != exclude_id][:k]
+    else:
+        exact_hits = exact_hits[:k]
+        indexed_hits = indexed_hits[:k]
+    exact = [hit["video_id"] for hit in exact_hits]
+    indexed = [hit["video_id"] for hit in indexed_hits]
+    if not exact:
+        return None, []
+    recall = len(set(exact) & set(indexed)) / len(exact)
+    stored = fetch_videos(exact, include_embedding=True)
+    deltas = []
+    for hit in exact_hits:
+        embedding = (stored.get(hit["video_id"]) or {}).get("embedding")
+        old_score = cosine_similarity(vector, embedding)
+        deltas.append(abs(old_score - float(hit.get("image_score") or 0.0)))
+    return recall, deltas
+
+
 def recall_at_k(sample_size: int = 20, k: int = 10) -> dict[str, Any]:
     table = open_table()
-    rows = (
-        table.search()
-        .select(["video_id", "embedding"])
-        .limit(min(sample_size, table.count_rows()))
-        .to_list()
-    )
-    recalls = []
+    rows = table.search().select(["video_id", "embedding"]).limit(table.count_rows()).to_list()
+    rng = np.random.default_rng(config.RECALL_SEED)
+    if rows:
+        chosen = rng.choice(len(rows), size=min(sample_size, len(rows)), replace=False)
+        sample_rows = [rows[int(index)] for index in chosen]
+    else:
+        sample_rows = []
+
+    stored_recalls = []
     score_deltas = []
-    for row in rows:
+    for row in sample_rows:
         vector = np.asarray(row["embedding"], dtype=np.float32)
-        exact_hits = vector_search(vector, k, exact=True)
-        indexed_hits = vector_search(vector, k, exact=False)
-        exact = [hit["video_id"] for hit in exact_hits]
-        indexed = [hit["video_id"] for hit in indexed_hits]
-        if not exact:
+        recall, deltas = _recall_for_vector(vector, k, exclude_id=row["video_id"])
+        if recall is None:
             continue
-        recalls.append(len(set(exact) & set(indexed)) / len(exact))
-        stored = fetch_videos(exact, include_embedding=True)
-        for hit in exact_hits:
-            embedding = (stored.get(hit["video_id"]) or {}).get("embedding")
-            old_score = cosine_similarity(vector, embedding)
-            score_deltas.append(abs(old_score - float(hit.get("image_score") or 0.0)))
-    mean_recall = float(sum(recalls) / len(recalls)) if recalls else 0.0
-    max_score_delta = max(score_deltas) if score_deltas else 0.0
+        stored_recalls.append(recall)
+        score_deltas.extend(deltas)
+
+    text_recalls = []
+    text_status = "skipped"
+    text_reason = "SigLIP 2 model was not available"
+    try:
+        from thumbnail_search.embed import get_embedder
+
+        embedder = get_embedder()
+        text_status = "ran"
+        text_reason = "embedded fixed text queries with SigLIP 2"
+        for query in RECALL_TEXT_QUERIES:
+            vector = np.asarray(embedder.embed_query(query), dtype=np.float32)
+            recall, deltas = _recall_for_vector(vector, k)
+            if recall is None:
+                continue
+            text_recalls.append(recall)
+            score_deltas.extend(deltas)
+    except Exception as exc:
+        text_status = "skipped"
+        text_reason = f"SigLIP 2 model was not available: {exc}"
+
     indices = []
     try:
         indices = [str(item) for item in table.list_indices()]
     except Exception:
         indices = []
+    max_score_delta = max(score_deltas) if score_deltas else 0.0
     return {
-        "sample_size": len(recalls),
         "k": k,
-        "mean_recall": round(mean_recall, 4),
+        "seed": config.RECALL_SEED,
+        "stored_row_queries": {
+            "sample_size": len(stored_recalls),
+            "mean_recall": round(_mean(stored_recalls), 4),
+            "selection": (
+                f"random stored rows with seed {config.RECALL_SEED}; "
+                "the query thumbnail itself is excluded from recall"
+            ),
+        },
+        "text_queries": {
+            "status": text_status,
+            "queries": RECALL_TEXT_QUERIES if text_status == "ran" else [],
+            "sample_size": len(text_recalls),
+            "mean_recall": round(_mean(text_recalls), 4) if text_recalls else None,
+            "selection": text_reason,
+        },
+        "mean_recall": round(_mean(stored_recalls + text_recalls), 4),
         "max_image_score_delta": round(float(max_score_delta), 6),
         "index_present": bool(indices),
         "indices": indices,

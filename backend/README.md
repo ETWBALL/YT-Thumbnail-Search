@@ -59,6 +59,8 @@ When `THUMBNAIL_LANCEDB_URI` is set, searches and writes use that URI directly. 
 - `R2_ACCESS_KEY_ID`
 - `R2_SECRET_ACCESS_KEY`
 - `R2_REGION` — `auto`
+- `THUMBNAIL_S3_ENDPOINT` — optional override for an S3-compatible server such as MinIO. Leave empty for Cloudflare R2.
+- `THUMBNAIL_S3_ALLOW_HTTP` — set to `1` only when the optional S3 endpoint uses HTTP.
 
 If `THUMBNAIL_LANCEDB_URI` is set and a key is missing, or R2 cannot be reached, the process fails with a clear error. It does not open the local folder as a fallback. The local folder is used only when `THUMBNAIL_LANCEDB_URI` is absent. In R2 mode the process does not create `data/lancedb`.
 
@@ -197,11 +199,11 @@ python -m thumbnail_search stats
 python -m thumbnail_search recall-index
 ```
 
-A vector index on `embedding` uses cosine distance and IVF_PQ when the installed LanceDB supports it. It is built only when the table has at least `THUMBNAIL_VECTOR_INDEX_MIN_ROWS` rows (default 1000). Indexed search uses `THUMBNAIL_VECTOR_NPROBES` (default 16) and `THUMBNAIL_VECTOR_REFINE_FACTOR` (default 2). The daily update rebuilds that index after new rows are written. `recall-index` compares indexed search with exact search and reports recall.
+A vector index on `embedding` uses cosine distance and IVF_PQ when the installed LanceDB supports it. It is built only when the table has at least `THUMBNAIL_VECTOR_INDEX_MIN_ROWS` rows (default 1000). Indexed search uses `THUMBNAIL_VECTOR_NPROBES` (default 16) and `THUMBNAIL_VECTOR_REFINE_FACTOR` (default 2). The daily update updates that index in place when LanceDB can add the new rows, rebuilds it only when rows were added or the index is stale, and skips the rebuild when nothing changed. `recall-index` compares indexed search with exact search. Stored-row queries are chosen at random with `THUMBNAIL_RECALL_SEED` (default 10), and the query thumbnail itself is excluded. If SigLIP 2 is available, the command also embeds a fixed set of text queries.
 
 `image_score` is `1 - _distance` from LanceDB cosine search.
 
-Text search uses the full-text index first. The LIKE substring fallback runs only when that index found too few matches for the requested candidate limit, because a LIKE scan can read every row in R2.
+Text search uses the full-text index first. The LIKE substring fallback runs only when that index found fewer than `THUMBNAIL_LIKE_FALLBACK_MIN_HITS` matches (default 3), because a LIKE scan can read every row in R2.
 
 Search, similar, stats, and health requests do not rewrite the table. Schema rewrites stay on write commands. Compaction and old-version cleanup run only from the daily update. `THUMBNAIL_VERSION_RETENTION_SECONDS` keeps old versions longer than a saved search can still be reading them; the default is twice `THUMBNAIL_SEARCH_TTL_SECONDS`, and at least 3600 seconds.
 

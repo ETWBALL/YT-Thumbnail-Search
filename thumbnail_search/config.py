@@ -73,7 +73,16 @@ R2_ACCOUNT_ID = os.environ.get("R2_ACCOUNT_ID", "").strip()
 R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "").strip()
 R2_SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "").strip()
 R2_REGION = os.environ.get("R2_REGION", "auto").strip() or "auto"
+THUMBNAIL_S3_ENDPOINT = os.environ.get("THUMBNAIL_S3_ENDPOINT", "").strip()
+THUMBNAIL_S3_ALLOW_HTTP = os.environ.get("THUMBNAIL_S3_ALLOW_HTTP", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
 VECTOR_INDEX_MIN_ROWS = int(os.environ.get("THUMBNAIL_VECTOR_INDEX_MIN_ROWS", "1000"))
+LIKE_FALLBACK_MIN_HITS = int(os.environ.get("THUMBNAIL_LIKE_FALLBACK_MIN_HITS", "3"))
+RECALL_SEED = int(os.environ.get("THUMBNAIL_RECALL_SEED", "10"))
 VECTOR_NPROBES = int(os.environ.get("THUMBNAIL_VECTOR_NPROBES", "16"))
 VECTOR_REFINE_FACTOR = int(os.environ.get("THUMBNAIL_VECTOR_REFINE_FACTOR", "2"))
 KEEP_THUMBNAILS = os.environ.get("THUMBNAIL_KEEP_THUMBNAILS", "").strip().lower() in {"1", "true", "yes", "on"}

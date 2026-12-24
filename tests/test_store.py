@@ -184,3 +184,57 @@ def test_query_prefilter_keeps_tag_matching_rules(local_store):
         filters,
     )
     assert [hit["video_id"] for hit in hits] == [row["video_id"] for row in python_filtered]
+
+
+def test_like_fallback_runs_only_when_fts_finds_few_matches(local_store, monkeypatch):
+    write_records(
+        [
+            _record("vid1", 1, ocr_text="ALPHA", title="alpha one", search_text="alpha one ALPHA"),
+            _record("vid2", 2, ocr_text="ALPHA", title="alpha two", search_text="alpha two ALPHA"),
+            _record("vid3", 3, ocr_text="ALPHA", title="alpha three", search_text="alpha three ALPHA"),
+            _record("vid4", 4, ocr_text="ZZTOP", title="other", search_text="other ZZTOP"),
+        ],
+        overwrite=True,
+    )
+    finalize_writes(compact=False)
+    calls = []
+
+    def fake_substring(query, limit, filters=None):
+        calls.append(query)
+        return []
+
+    monkeypatch.setattr(config, "LIKE_FALLBACK_MIN_HITS", 3)
+    monkeypatch.setattr("thumbnail_search.store.substring_text_search", fake_substring)
+    from thumbnail_search.store import text_search
+
+    text_search("ALPHA", 400)
+    assert calls == []
+    text_search("no-such-token-xyz", 400)
+    assert calls
+
+
+def test_vector_index_rebuild_skips_when_unchanged(local_store, monkeypatch):
+    monkeypatch.setattr(config, "VECTOR_INDEX_MIN_ROWS", 256)
+    rows = [_record(f"vid{i}", i) for i in range(300)]
+    write_records(rows, overwrite=True)
+    first = finalize_writes(compact=False)
+    version = open_table().version
+    second = finalize_writes(compact=False)
+    assert first.get("built") is True
+    assert second.get("skipped") is True
+    assert open_table().version == version
+
+
+def test_recall_uses_seeded_random_rows(local_store, monkeypatch):
+    write_records([_record(f"vid{i}", i) for i in range(8)], overwrite=True)
+    from thumbnail_search.store import recall_at_k
+
+    monkeypatch.setattr(
+        "thumbnail_search.embed.get_embedder",
+        lambda: (_ for _ in ()).throw(RuntimeError("model unavailable")),
+    )
+    report = recall_at_k(sample_size=4, k=3)
+    assert report["seed"] == config.RECALL_SEED
+    assert report["stored_row_queries"]["sample_size"] == 4
+    assert "random stored rows" in report["stored_row_queries"]["selection"]
+    assert report["text_queries"]["status"] == "skipped"
