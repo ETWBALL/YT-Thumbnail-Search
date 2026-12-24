@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from thumbnail_search.config import API_HOST, API_PORT, DEFAULT_TARGET, MIN_VIDEOS_PER_CHANNEL
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="YouTube thumbnail search backend")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    index_parser = sub.add_parser("index", help="Sample whole channels and build the LanceDB index")
+    index_parser.add_argument("--target", type=int, default=DEFAULT_TARGET)
+    index_parser.add_argument("--min-videos", type=int, default=MIN_VIDEOS_PER_CHANNEL)
+    index_parser.add_argument("--overwrite", action="store_true")
+
+    serve_parser = sub.add_parser("serve", help="Run the search API")
+    serve_parser.add_argument("--host", default=API_HOST)
+    serve_parser.add_argument("--port", type=int, default=API_PORT)
+
+    search_parser = sub.add_parser("search", help="Run a text query from the CLI")
+    search_parser.add_argument("query")
+    search_parser.add_argument("--limit", type=int, default=8)
+
+    similar_parser = sub.add_parser("similar", help="Find similar thumbnails for a video id")
+    similar_parser.add_argument("video_id")
+    similar_parser.add_argument("--limit", type=int, default=8)
+
+    sub.add_parser("caption", help="Caption indexed thumbnails with Gemma 4 through the Gemini API")
+
+    rss_parser = sub.add_parser("update-rss", help="Index new uploads from tracked channel RSS feeds")
+    rss_parser.add_argument("--loop", action="store_true")
+    rss_parser.add_argument("--interval-hours", type=float, default=6.0)
+
+    sub.add_parser("stats", help="Print index stats")
+
+    args = parser.parse_args(argv)
+
+    if args.command == "index":
+        from thumbnail_search.pipeline import build_index
+
+        summary = build_index(
+            target=args.target,
+            min_videos_per_channel=args.min_videos,
+            overwrite=args.overwrite,
+        )
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    if args.command == "serve":
+        import uvicorn
+
+        uvicorn.run("thumbnail_search.api:app", host=args.host, port=args.port, reload=False)
+        return 0
+
+    if args.command == "search":
+        from thumbnail_search.search import search_text
+
+        print(json.dumps(search_text(args.query, limit=args.limit), indent=2))
+        return 0
+
+    if args.command == "similar":
+        from thumbnail_search.search import search_similar
+
+        print(json.dumps(search_similar(args.video_id, limit=args.limit), indent=2))
+        return 0
+
+    if args.command == "caption":
+        from thumbnail_search.pipeline import caption_indexed_thumbnails
+
+        print(json.dumps(caption_indexed_thumbnails(), indent=2))
+        return 0
+
+    if args.command == "update-rss":
+        from thumbnail_search.rss import run_rss_loop, update_from_rss
+
+        if args.loop:
+            run_rss_loop(args.interval_hours)
+            return 0
+        print(json.dumps(update_from_rss(), indent=2))
+        return 0
+
+    if args.command == "stats":
+        from thumbnail_search.store import stats
+
+        print(json.dumps(stats(), indent=2))
+        return 0
+
+    parser.error(f"Unknown command {args.command}")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

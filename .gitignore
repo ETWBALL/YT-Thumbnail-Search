@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.env.*
+
+# Local index artifacts — never commit
+data/
+thumbnails/
+lancedb/
+models/
+.cache/
+*.lance
+*.onnx
+*.pt
+*.bin
+*.safetensors
+
+# Hugging Face / Torch caches if created in-repo
+huggingface/
+.huggingface/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
