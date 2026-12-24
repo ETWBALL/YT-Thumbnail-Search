@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from thumbnail_search.shorts import normalize_is_short, parse_is_short_flag
 from thumbnail_search.tag_config import curiosity_slugs, parse_filter_slugs, scroll_stopper_slugs
 
 
@@ -23,7 +24,7 @@ def _sql_quote(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def filter_clause(filters: dict[str, Any] | None) -> str | None:
+def filter_clause(filters: dict[str, Any] | None, columns: set[str] | None = None) -> str | None:
     """Build a LanceDB prefilter that matches apply_filters."""
     if not filters:
         return None
@@ -74,6 +75,14 @@ def filter_clause(filters: dict[str, Any] | None) -> str | None:
     if stopper_needed:
         slugs = ", ".join(_sql_quote(slug) for slug in stopper_needed)
         clauses.append(f"array_has_any(scroll_stoppers, [{slugs}])")
+    is_short = parse_is_short_flag(filters.get("is_short")) if filters.get("is_short") not in (None, "") else None
+    if is_short is not None:
+        if columns is not None and "is_short" not in columns:
+            clauses.append("video_id = '__no_short_flag__'")
+        elif is_short:
+            clauses.append("is_short = true")
+        else:
+            clauses.append("is_short = false")
     if not clauses:
         return None
     return " AND ".join(clauses)
@@ -100,6 +109,7 @@ def apply_filters(rows: list[dict[str, Any]], filters: dict[str, Any] | None) ->
     stopper_needed = parse_filter_slugs(
         filters.get("scroll_stopper"), scroll_stopper_slugs(), "scroll_stopper"
     )
+    wanted_short = parse_is_short_flag(filters.get("is_short")) if filters.get("is_short") not in (None, "") else None
 
     for row in rows:
         outlier = row.get("outlier_score")
@@ -137,6 +147,8 @@ def apply_filters(rows: list[dict[str, Any]], filters: dict[str, Any] | None) ->
             continue
         if stopper_needed and row_stoppers.isdisjoint(stopper_needed):
             continue
+        if wanted_short is not None and normalize_is_short(row.get("is_short")) is not wanted_short:
+            continue
         filtered.append(row)
     return filtered
 
@@ -152,3 +164,29 @@ def apply_sort(rows: list[dict[str, Any]], sort: str | None) -> list[dict[str, A
             ),
         )
     return sorted(rows, key=lambda row: (-float(row.get("score") or 0.0), row["video_id"]))
+
+
+def apply_channel_sort(rows: list[dict[str, Any]], sort: str | None) -> list[dict[str, Any]]:
+    chosen = (sort or "newest").strip().lower() or "newest"
+    if chosen in {"newest", "upload_date", "date"}:
+        ordered = sorted(rows, key=lambda row: row["video_id"])
+        return sorted(ordered, key=lambda row: str(row.get("upload_date") or ""), reverse=True)
+    if chosen in {"views", "view_count"}:
+        return sorted(
+            rows,
+            key=lambda row: (
+                row.get("views") is None,
+                -(int(row["views"]) if row.get("views") is not None else 0),
+                row["video_id"],
+            ),
+        )
+    if chosen in {"outlier", "outlier_score"}:
+        return sorted(
+            rows,
+            key=lambda row: (
+                row.get("outlier_score") is None,
+                -(float(row["outlier_score"]) if row.get("outlier_score") is not None else 0.0),
+                row["video_id"],
+            ),
+        )
+    raise ValueError("sort must be newest, views, or outlier")

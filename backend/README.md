@@ -16,6 +16,7 @@ Each indexed thumbnail keeps:
 - `curiosity_types` and `scroll_stoppers`, stored as slug arrays
 - views, upload date, duration, language, category, subscriber count
 - outlier score when the channel has enough videos
+- `is_short`, a Shorts flag that is `true`, `false`, or empty when the flag is still unknown
 
 The outlier score is `views / median(views of about 10 recent uploads from the same channel)`.
 
@@ -164,6 +165,8 @@ Response:
       "video_id": "dQw4w9WgXcQ",
       "title": "Video title",
       "channel": "Channel name",
+      "channel_id": "UC123",
+      "is_short": null,
       "views": 1234567,
       "ocr_text": "BEFORE AFTER",
       "score": 0.12,
@@ -197,8 +200,11 @@ Optional filters, applied as a LanceDB prefilter before the candidate limit and 
 - `language`
 - `curiosity_type` — comma-separated curiosity type slugs. A thumbnail matches if it has any of the requested slugs.
 - `scroll_stopper` — comma-separated scroll stopper slugs. A thumbnail matches if it has any of the requested slugs.
+- `is_short` — `true` or `false`. Leave it out to include every video. Unknown flags match neither `true` nor `false`.
 
 When both `curiosity_type` and `scroll_stopper` are set, both groups must match. These filters are applied before the first page is saved.
+
+`POST /api/search` and `POST /api/similar` accept the same filters as the GET endpoints, including `is_short`.
 
 Similar thumbnails use the same result shape and cursor pagination:
 
@@ -222,10 +228,24 @@ Send the file in the form field `image`. These fields can be sent as form fields
 - `curiosity_type`
 - `scroll_stopper`
 - `exclude` — comma-separated video IDs, used when the UI re-sends the image after an expired cursor
+- `is_short` — `true` or `false`. Leave it out to include every video.
 
 The first response uses the same shape as search: `{ "search_id", "next_cursor", "results" }`. Later pages are fetched with `GET /api/search?cursor=<search_id>:<offset>&limit=36`. An expired cursor returns HTTP 410.
 
 Only JPG, PNG, and WebP are accepted. The type is checked from the file content, not the filename. The size cap is 8 MB. An unsupported or non-image file returns HTTP 415 with `"error": "unsupported_image_type"`. A file over the cap returns HTTP 413 with `"error": "image_too_large"`. The uploaded file is deleted right after embedding, including on errors, and it is never added to the index. Upload search only reads the index.
+
+Every search, similar, image-search, and channel result includes `channel_id` and `is_short`. `is_short` is `true`, `false`, or `null` when the flag is unknown. If the index does not have an `is_short` column yet, reads treat the flag as unknown and do not rewrite the table.
+
+### Channel view
+
+List the indexed thumbnails for one channel:
+
+```http
+GET /api/channel?channel_id=<channel id>&limit=36&sort=newest|views|outlier
+GET /api/channel?cursor=<search_id>:<offset>&limit=36
+```
+
+The response uses the same paging as search: `{ "search_id", "next_cursor", "results" }`, plus `"channel"` with the channel name. The default sort is newest first. `views` sorts by views, and `outlier` sorts by `outlier_score`. Only that channel's indexed thumbnails are returned. An expired cursor returns HTTP 410. `is_short=true|false` can narrow the list.
 
 The UI can lazy-load thumbnail images from YouTube and request the next page before the user reaches the bottom. The backend returns a stable ordered page and the next cursor. Score ties break by video ID, and duplicate videos are removed.
 
@@ -268,7 +288,19 @@ The update output reports favorite resolution, queued videos, kept outliers, and
 
 When `GEMINI_API_KEY` is available, the update also fills captions and tags for newly indexed thumbnails.
 
+The daily update fills `is_short` for new uploads. A video is a Short only when `https://www.youtube.com/shorts/<video id>` resolves as a Short. Duration is not used, because Shorts can be up to 3 minutes and RSS rows store duration as empty.
+
 Feeds are read from `https://www.youtube.com/feeds/videos.xml?channel_id=<channel id>`. Search results load thumbnail images from YouTube.
+
+### Shorts backfill
+
+Existing rows can be filled later with:
+
+```bash
+python -m thumbnail_search backfill-shorts
+```
+
+Run this only after captioning finishes. It adds the `is_short` column if it is missing, without rewriting existing rows, then checks each video's YouTube Shorts URL. It only writes the flag. It does not rebuild embeddings, OCR, captions, or the vector index. Do not run it while captioning is writing to the index.
 
 ### Daily launchd job on macOS
 

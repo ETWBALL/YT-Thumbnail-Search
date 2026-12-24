@@ -22,6 +22,7 @@ from thumbnail_search.download import download_thumbnails
 from thumbnail_search.embed import get_embedder
 from thumbnail_search.ocr import get_ocr
 from thumbnail_search.outlier import compute_outlier_scores
+from thumbnail_search.shorts import fill_is_short_flags
 from thumbnail_search.store import existing_video_ids, finalize_writes, stats, write_records
 
 
@@ -36,6 +37,7 @@ def index_videos(
     ensure_data_dirs()
     already = set() if overwrite else existing_video_ids()
     pending = [video for video in videos if video["video_id"] not in already]
+    fill_is_short_flags(pending)
     if not pending:
         summary = stats()
         summary["indexed_now"] = 0

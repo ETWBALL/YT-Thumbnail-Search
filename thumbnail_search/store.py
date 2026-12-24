@@ -11,6 +11,7 @@ import pyarrow as pa
 from thumbnail_search import config
 from thumbnail_search.config import EMBED_DIM, TABLE_NAME, ensure_data_dirs
 from thumbnail_search.filters import filter_clause
+from thumbnail_search.shorts import normalize_is_short
 from thumbnail_search.synonyms import expanded_query_string
 
 _DB = None
@@ -41,6 +42,7 @@ SCHEMA = pa.schema(
         pa.field("search_text", pa.string()),
         pa.field("outlier_score", pa.float32()),
         pa.field("source", pa.string()),
+        pa.field("is_short", pa.bool_()),
         pa.field("embedding", pa.list_(pa.float32(), EMBED_DIM)),
     ]
 )
@@ -66,6 +68,7 @@ PUBLIC_COLUMNS = [
     "search_text",
     "outlier_score",
     "source",
+    "is_short",
 ]
 
 REQUIRED_SEARCH_FIELDS = {
@@ -244,6 +247,7 @@ def prepare_record(record: dict[str, Any]) -> dict[str, Any]:
     prepared["scroll_stoppers"] = _as_slug_list(record.get("scroll_stoppers"))
     prepared["ocr_text"] = record.get("ocr_text") or ""
     prepared["search_text"] = record.get("search_text") or build_search_text(prepared)
+    prepared["is_short"] = normalize_is_short(record.get("is_short"))
     return prepared
 
 
@@ -276,6 +280,9 @@ def write_records(records: list[dict[str, Any]], overwrite: bool = False, rebuil
         table = db.create_table(TABLE_NAME, data=payload, mode="overwrite")
     else:
         table = db.open_table(TABLE_NAME)
+        if "is_short" not in _column_names(table):
+            ensure_is_short_column(table)
+            table = db.open_table(TABLE_NAME)
         table.add(payload)
     if rebuild_indexes:
         rebuild_fts(table)
@@ -329,6 +336,21 @@ def _column_names(table) -> set[str]:
 def schema_ready(table=None) -> bool:
     table = table or open_table()
     return REQUIRED_SEARCH_FIELDS.issubset(_column_names(table))
+
+
+def ensure_is_short_column(table=None) -> bool:
+    """Add a nullable is_short column without rewriting existing rows.
+
+    Search, similar, channel, stats, and health must not call this.
+    Returns True when the column was added.
+    """
+    db = connect()
+    table = table or db.open_table(TABLE_NAME)
+    if "is_short" in _column_names(table):
+        return False
+    table.add_columns([pa.field("is_short", pa.bool_())])
+    refresh_table()
+    return True
 
 
 def ensure_search_fields(table=None):
@@ -392,6 +414,7 @@ def _normalize_row(row: dict[str, Any]) -> dict[str, Any]:
     item["ocr_text"] = item.get("ocr_text") or ""
     item["curiosity_types"] = _as_slug_list(item.get("curiosity_types"))
     item["scroll_stoppers"] = _as_slug_list(item.get("scroll_stoppers"))
+    item["is_short"] = normalize_is_short(item.get("is_short")) if "is_short" in item else None
     return item
 
 
@@ -402,8 +425,9 @@ def _select_columns(table, include_embedding: bool = False) -> list[str]:
     return columns
 
 
-def _apply_prefilter(query, filters: dict[str, Any] | None):
-    clause = filter_clause(filters)
+def _apply_prefilter(query, filters: dict[str, Any] | None, table=None):
+    table = table or open_table()
+    clause = filter_clause(filters, columns=_column_names(table))
     if clause:
         return query.where(clause, prefilter=True)
     return query
@@ -503,6 +527,18 @@ def update_captions(updates: list[dict[str, Any]]) -> None:
     refresh_table()
 
 
+def update_is_short_flags(flags: dict[str, bool | None]) -> None:
+    if not flags:
+        return
+    table = open_table()
+    if "is_short" not in _column_names(table):
+        ensure_is_short_column(table)
+        table = open_table()
+    payload = [{"video_id": video_id, "is_short": normalize_is_short(flag)} for video_id, flag in flags.items()]
+    table.merge_insert("video_id").when_matched_update_all().execute(payload)
+    refresh_table()
+
+
 def update_outlier_scores(scores: dict[str, float | None]) -> None:
     if not scores:
         return
@@ -540,7 +576,7 @@ def vector_search(
         .select(columns + ["_distance"])
         .limit(limit)
     )
-    query = _apply_prefilter(query, filters)
+    query = _apply_prefilter(query, filters, table=table)
     if exact and hasattr(query, "bypass_vector_index"):
         query = query.bypass_vector_index()
     elif not exact:
@@ -582,7 +618,7 @@ def text_search(
     def _fts(text: str, operator: str) -> list[dict[str, Any]]:
         try:
             search = table.search(text, query_type="fts", fts_columns=field, operator=operator)
-            search = _apply_prefilter(search, filters)
+            search = _apply_prefilter(search, filters, table=table)
             return search.select(columns + ["_score"]).limit(limit).to_list()
         except Exception:
             return []
@@ -630,7 +666,7 @@ def substring_text_search(
     if "search_text" in names:
         clauses.append(f"lower(search_text) LIKE '%{needle}%'")
     where = " OR ".join(clauses)
-    extra = filter_clause(filters)
+    extra = filter_clause(filters, columns=names)
     if extra:
         where = f"({where}) AND ({extra})"
     rows = (

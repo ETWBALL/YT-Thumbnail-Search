@@ -9,8 +9,9 @@ from pydantic import BaseModel, Field
 
 from thumbnail_search.caption import vision_status
 from thumbnail_search.rerank import rerank_status
-from thumbnail_search.search import search_image, search_similar, search_text
+from thumbnail_search.search import search_channel, search_image, search_similar, search_text
 from thumbnail_search.sessions import SearchExpired
+from thumbnail_search.shorts import parse_is_short_flag
 from thumbnail_search.store import StorageConfigError, schema_ready, stats, table_exists
 
 app = FastAPI(
@@ -26,7 +27,24 @@ app.add_middleware(
 )
 
 
-class SearchRequest(BaseModel):
+class FilterRequest(BaseModel):
+    min_outlier: float | None = None
+    max_outlier: float | None = None
+    min_views: int | None = None
+    max_views: int | None = None
+    min_subscribers: int | None = None
+    max_subscribers: int | None = None
+    published_after: str | None = None
+    published_before: str | None = None
+    min_duration: int | None = None
+    max_duration: int | None = None
+    language: str | None = None
+    curiosity_type: str | None = None
+    scroll_stopper: str | None = None
+    is_short: bool | str | None = None
+
+
+class SearchRequest(FilterRequest):
     query: str | None = None
     q: str | None = None
     limit: int = Field(36, ge=1, le=48)
@@ -36,7 +54,7 @@ class SearchRequest(BaseModel):
     exclude: str | None = None
 
 
-class SimilarRequest(BaseModel):
+class SimilarRequest(FilterRequest):
     video_id: str = Field(..., min_length=1)
     limit: int = Field(36, ge=1, le=48)
     sort: str | None = None
@@ -58,7 +76,9 @@ def _filters_from_query(
     language: str | None,
     curiosity_type: str | None = None,
     scroll_stopper: str | None = None,
+    is_short: bool | str | None = None,
 ) -> dict[str, Any]:
+    parsed_short = None if is_short in (None, "") else parse_is_short_flag(is_short)
     return {
         "min_outlier": min_outlier,
         "max_outlier": max_outlier,
@@ -73,7 +93,27 @@ def _filters_from_query(
         "language": language,
         "curiosity_type": curiosity_type,
         "scroll_stopper": scroll_stopper,
+        "is_short": parsed_short,
     }
+
+
+def _filters_from_body(body: FilterRequest) -> dict[str, Any]:
+    return _filters_from_query(
+        body.min_outlier,
+        body.max_outlier,
+        body.min_views,
+        body.max_views,
+        body.min_subscribers,
+        body.max_subscribers,
+        body.published_after,
+        body.published_before,
+        body.min_duration,
+        body.max_duration,
+        body.language,
+        body.curiosity_type,
+        body.scroll_stopper,
+        body.is_short,
+    )
 
 
 def _require_index() -> None:
@@ -140,6 +180,7 @@ def get_search(
     language: str | None = None,
     curiosity_type: str | None = Query(None, description="Comma-separated curiosity type slugs"),
     scroll_stopper: str | None = Query(None, description="Comma-separated scroll stopper slugs"),
+    is_short: str | None = Query(None, description="true, false, or omitted for all videos"),
 ) -> dict:
     _require_index()
     if not cursor and not (q or "").strip():
@@ -166,6 +207,7 @@ def get_search(
                 language,
                 curiosity_type,
                 scroll_stopper,
+                is_short,
             ),
         )
     except SearchExpired as exc:
@@ -177,14 +219,23 @@ def get_search(
 @app.post("/api/search")
 @app.post("/search")
 def post_search(body: SearchRequest) -> dict:
-    return get_search(
-        q=body.q or body.query,
-        limit=body.limit,
-        sort=body.sort,
-        rerank=None if body.rerank is None else str(body.rerank),
-        cursor=body.cursor,
-        exclude=body.exclude,
-    )
+    _require_index()
+    if not body.cursor and not (body.q or body.query or "").strip():
+        raise HTTPException(status_code=400, detail="q is required unless cursor is provided")
+    try:
+        return search_text(
+            body.q or body.query or "",
+            limit=body.limit,
+            sort=body.sort,
+            rerank=body.rerank,
+            cursor=body.cursor,
+            exclude=body.exclude,
+            filters=_filters_from_body(body),
+        )
+    except SearchExpired as exc:
+        raise HTTPException(status_code=410, detail="Saved search expired") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/similar")
@@ -208,6 +259,7 @@ def get_similar(
     language: str | None = None,
     curiosity_type: str | None = Query(None, description="Comma-separated curiosity type slugs"),
     scroll_stopper: str | None = Query(None, description="Comma-separated scroll stopper slugs"),
+    is_short: str | None = Query(None, description="true, false, or omitted for all videos"),
 ) -> dict:
     _require_index()
     if not cursor and not (video_id or "").strip():
@@ -233,6 +285,7 @@ def get_similar(
                 language,
                 curiosity_type,
                 scroll_stopper,
+                is_short,
             ),
         )
     except SearchExpired as exc:
@@ -257,13 +310,69 @@ def get_similar_by_path(
 @app.post("/api/similar")
 @app.post("/similar")
 def post_similar(body: SimilarRequest) -> dict:
-    return get_similar(
-        video_id=body.video_id,
-        limit=body.limit,
-        sort=body.sort,
-        cursor=body.cursor,
-        exclude=body.exclude,
-    )
+    _require_index()
+    if not body.cursor and not (body.video_id or "").strip():
+        raise HTTPException(status_code=400, detail="video_id is required unless cursor is provided")
+    try:
+        return search_similar(
+            body.video_id,
+            limit=body.limit,
+            sort=body.sort,
+            cursor=body.cursor,
+            exclude=body.exclude,
+            filters=_filters_from_body(body),
+        )
+    except SearchExpired as exc:
+        raise HTTPException(status_code=410, detail="Saved search expired") from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Unknown video id: {body.video_id}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/channel")
+@app.get("/channel")
+def get_channel(
+    channel_id: str | None = Query(None),
+    limit: int = Query(36, ge=1, le=48),
+    sort: str | None = Query(None, description="newest, views, or outlier"),
+    cursor: str | None = Query(None, description="Cursor from a previous page"),
+    exclude: str | None = Query(None, description="Comma-separated video IDs to omit"),
+    is_short: str | None = Query(None, description="true, false, or omitted for all videos"),
+) -> dict:
+    _require_index()
+    if not cursor and not (channel_id or "").strip():
+        raise HTTPException(status_code=400, detail="channel_id is required unless cursor is provided")
+    try:
+        return search_channel(
+            channel_id or "",
+            limit=limit,
+            sort=sort,
+            cursor=cursor,
+            exclude=exclude,
+            filters=_filters_from_query(
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                is_short,
+            ),
+        )
+    except SearchExpired as exc:
+        raise HTTPException(status_code=410, detail="Saved search expired") from exc
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Unknown channel id: {channel_id}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _upload_error(exc: Exception) -> JSONResponse:
@@ -301,21 +410,26 @@ async def post_search_image(
     exclude = _form_or_query(request, form, "exclude")
     curiosity_type = _form_or_query(request, form, "curiosity_type")
     scroll_stopper = _form_or_query(request, form, "scroll_stopper")
-    filters = _filters_from_query(
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        curiosity_type,
-        scroll_stopper,
-    )
+    is_short = _form_or_query(request, form, "is_short")
+    try:
+        filters = _filters_from_query(
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            curiosity_type,
+            scroll_stopper,
+            is_short,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     if image is None:
         return _upload_error(UploadError("Send a JPG, PNG, or WebP image in the image field."))

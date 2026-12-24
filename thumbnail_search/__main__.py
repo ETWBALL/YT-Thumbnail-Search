@@ -41,6 +41,12 @@ def main(argv: list[str] | None = None) -> int:
     rss_parser.add_argument("--loop", action="store_true")
     rss_parser.add_argument("--interval-hours", type=float, default=6.0)
 
+    shorts_parser = sub.add_parser(
+        "backfill-shorts",
+        help="Fill is_short on existing rows after captioning finishes. Does not rebuild the index.",
+    )
+    shorts_parser.add_argument("--force", action="store_true", help="Recheck rows that already have is_short")
+
     sub.add_parser("stats", help="Print index stats")
     recall_parser = sub.add_parser("recall-index", help="Compare indexed vector search with exact search")
     recall_parser.add_argument("--sample-size", type=int, default=20)
@@ -124,6 +130,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(str(exc), file=sys.stderr)
                 return 2
             raise
+        return 0
+
+    if args.command == "backfill-shorts":
+        from thumbnail_search.shorts import backfill_is_short
+
+        print(json.dumps(backfill_is_short(force=args.force), indent=2))
         return 0
 
     if args.command == "stats":

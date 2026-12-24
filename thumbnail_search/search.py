@@ -13,11 +13,12 @@ from thumbnail_search.config import (
     VECTOR_CANDIDATES,
 )
 from thumbnail_search.embed import get_embedder
-from thumbnail_search.filters import apply_filters, apply_sort
+from thumbnail_search.filters import apply_channel_sort, apply_filters, apply_sort
 from thumbnail_search.ranking import dedupe_videos, diversify_channels, merge_hybrid_results
 from thumbnail_search.rerank import rerank_results
 from thumbnail_search.sessions import SearchExpired, decode_cursor, encode_cursor, load_search, save_search
-from thumbnail_search.store import fetch_video, fetch_videos, text_search, vector_search
+from thumbnail_search.shorts import normalize_is_short
+from thumbnail_search.store import fetch_channel_videos, fetch_video, fetch_videos, text_search, vector_search
 
 
 RESULT_FIELDS = [
@@ -48,6 +49,7 @@ RESULT_FIELDS = [
     "category",
     "subscriber_count",
     "exact_text_match",
+    "is_short",
 ]
 
 
@@ -92,6 +94,8 @@ def _public_result(row: dict[str, Any]) -> dict[str, Any]:
         result["match"] = "visual"
     if result.get("caption") is None:
         result["caption"] = ""
+    result["channel_id"] = row.get("channel_id")
+    result["is_short"] = normalize_is_short(row.get("is_short"))
     return result
 
 
@@ -131,6 +135,9 @@ def _page_from_session(
         "query_ms": session.get("query_ms"),
         "storage_requests": None,
     }
+    if session.get("channel") is not None or session.get("channel_id"):
+        payload["channel"] = session.get("channel")
+        payload["channel_id"] = session.get("channel_id")
     return payload
 
 
@@ -143,6 +150,8 @@ def _save_ranked_session(
     rerank: bool,
     rerank_status: dict[str, Any] | None,
     exclude: set[str],
+    channel: str | None = None,
+    channel_id: str | None = None,
 ) -> dict[str, Any]:
     filtered = [row for row in ranked if row["video_id"] not in exclude]
     scores = {}
@@ -168,6 +177,8 @@ def _save_ranked_session(
         "rerank_status": rerank_status,
         "video_ids": video_ids,
         "scores": scores,
+        "channel": channel,
+        "channel_id": channel_id,
     }
     search_id = save_search(payload)
     payload["search_id"] = search_id
@@ -350,6 +361,56 @@ def search_image(
         rerank=use_rerank,
         rerank_status=rerank_status,
         exclude=excluded,
+    )
+    session["query_ms"] = round((time.perf_counter() - started) * 1000, 3)
+    return _page_from_session(session, 0, page_size, set())
+
+
+def search_channel(
+    channel_id: str,
+    limit: int = DEFAULT_PAGE_SIZE,
+    *,
+    sort: str | None = None,
+    cursor: str | None = None,
+    exclude: str | list[str] | None = None,
+    filters: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    page_size = clamp_limit(limit)
+    excluded = parse_exclude(exclude)
+    if cursor:
+        search_id, offset = decode_cursor(cursor)
+        session = load_search(search_id)
+        session["search_id"] = search_id
+        return _page_from_session(session, offset, page_size, excluded)
+
+    channel_id = (channel_id or "").strip()
+    if not channel_id:
+        raise ValueError("channel_id is required unless cursor is provided")
+    started = time.perf_counter()
+    rows = fetch_channel_videos(channel_id)
+    if not rows:
+        raise KeyError(channel_id)
+    channel_name = next((row.get("channel") for row in rows if row.get("channel")), None)
+    ranked = apply_filters(rows, filters)
+    ranked = apply_channel_sort(ranked, sort)
+    ranked = dedupe_videos(ranked)
+    for row in ranked:
+        row.setdefault("score", None)
+        row.setdefault("match", "visual")
+        row.setdefault("match_reasons", [])
+        row.setdefault("matched_terms", [])
+        row.setdefault("rerank_score", None)
+        row.setdefault("exact_text_match", False)
+    session = _save_ranked_session(
+        ranked,
+        query=None,
+        video_id=None,
+        sort=(sort or "newest"),
+        rerank=False,
+        rerank_status=None,
+        exclude=excluded,
+        channel=channel_name,
+        channel_id=channel_id,
     )
     session["query_ms"] = round((time.perf_counter() - started) * 1000, 3)
     return _page_from_session(session, 0, page_size, set())
