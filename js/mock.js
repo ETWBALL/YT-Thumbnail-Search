@@ -11,6 +11,10 @@
 import { config } from "./config.js";
 import { MOCK_CATALOG } from "./mock-catalog.js";
 import { parseSlugList } from "./tag-config.js";
+
+export function channelIdFor(channel) {
+  return `UC${hashId(channel).toString(16).padStart(8, "0")}`;
+}
 class MockExpiredError extends Error {
   constructor(message = "Search expired. Restarting from the results already shown.") {
     super(message);
@@ -176,6 +180,9 @@ function matchesFilters(result, options) {
     const tags = new Set(result.scroll_stoppers || []);
     if (!stoppers.some((slug) => tags.has(slug))) return false;
   }
+  const shortFlag = options.is_short;
+  if (shortFlag === true || shortFlag === "true") return result.is_short === true;
+  if (shortFlag === false || shortFlag === "false") return result.is_short === false;
   return true;
 }
 
@@ -185,9 +192,12 @@ function toResult(item, extra, rerank) {
     video_id: item.video_id,
     title: item.title,
     channel: item.channel,
+    channel_id: channelIdFor(item.channel),
     views: item.views,
     ocr_text: item.ocr_text,
     outlier_score: item.outlier_score,
+    is_short: hashId(item.video_id) % 5 === 0,
+    upload_date: mockUploadDate(item.video_id),
     score: extra.score,
     match: extra.match,
     match_reasons: extra.match_reasons,
@@ -210,6 +220,11 @@ function toResult(item, extra, rerank) {
   return result;
 }
 
+function mockUploadDate(videoId) {
+  const stamp = 20230101 + (hashId(videoId) % 900);
+  return String(stamp);
+}
+
 function applySort(results, sort, rerank) {
   const copy = [...results];
   if (rerank) {
@@ -218,6 +233,14 @@ function applySort(results, sort, rerank) {
   }
   if (sort === "outlier") {
     copy.sort((a, b) => (b.outlier_score || 0) - (a.outlier_score || 0));
+    return copy;
+  }
+  if (sort === "views") {
+    copy.sort((a, b) => (b.views || 0) - (a.views || 0));
+    return copy;
+  }
+  if (sort === "newest") {
+    copy.sort((a, b) => String(b.upload_date || "").localeCompare(String(a.upload_date || "")));
     return copy;
   }
   copy.sort((a, b) => (b.score || 0) - (a.score || 0));
@@ -250,12 +273,14 @@ function pageFromSession(session, { cursor, exclude, limit }) {
     search_id: session.id,
     next_cursor,
     results: slice,
+    channel: session.channel || null,
+    channel_id: session.channel_id || null,
   };
 }
 
-function newSession(results) {
+function newSession(results, extra = {}) {
   const id = `mock-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const session = { id, results };
+  const session = { id, results, ...extra };
   sessions.set(id, session);
   return session;
 }
@@ -335,6 +360,43 @@ export async function mockSimilar(videoId, options = {}) {
     .filter((result) => result && matchesFilters(result, options));
 
   const session = newSession(applySort(ranked, options.sort, rerank));
+  return pageFromSession(session, { ...options, cursor: null });
+}
+
+export async function mockChannel(channelId, options = {}) {
+  await delay(config.mockDelayMs, options.signal);
+
+  if (options.cursor) {
+    const session = sessionFromCursor(options.cursor);
+    return pageFromSession(session, options);
+  }
+
+  const id = String(channelId || "").trim();
+  const items = MOCK_CATALOG.filter((item) => channelIdFor(item.channel) === id);
+  if (!items.length) {
+    return { search_id: null, next_cursor: null, results: [], channel: null, channel_id: id };
+  }
+
+  const ranked = items
+    .map((item) =>
+      toResult(
+        item,
+        {
+          match: "visual",
+          match_reasons: ["image"],
+          matched_terms: [],
+          score: 0,
+        },
+        false,
+      ),
+    )
+    .filter((result) => matchesFilters(result, options));
+
+  const channel = items[0].channel;
+  const session = newSession(applySort(ranked, options.sort || "newest", false), {
+    channel,
+    channel_id: id,
+  });
   return pageFromSession(session, { ...options, cursor: null });
 }
 

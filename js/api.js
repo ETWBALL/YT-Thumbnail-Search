@@ -7,8 +7,9 @@
  *
  * Expected contract
  * -----------------
- * GET {apiBase}/api/search?q=<query>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>&curiosity_type=<slugs>&scroll_stopper=<slugs>
- * GET {apiBase}/api/similar?video_id=<id>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>&curiosity_type=<slugs>&scroll_stopper=<slugs>
+ * GET {apiBase}/api/search?q=<query>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>&curiosity_type=<slugs>&scroll_stopper=<slugs>&is_short=true|false
+ * GET {apiBase}/api/similar?video_id=<id>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>&curiosity_type=<slugs>&scroll_stopper=<slugs>&is_short=true|false
+ * GET {apiBase}/api/channel?channel_id=<id>&limit=36&sort=newest|views|outlier&cursor=<opaque>&is_short=true|false
  *
  * Image search:
  * POST {apiBase}/api/search-image?limit=36&sort=match|outlier&rerank=true|false&curiosity_type=<slugs>&scroll_stopper=<slugs>
@@ -68,7 +69,7 @@
  */
 
 import { config, isMockMode } from "./config.js";
-import { mockImageSearch, mockSearch, mockSimilar } from "./mock.js";
+import { mockChannel, mockImageSearch, mockSearch, mockSimilar } from "./mock.js";
 
 const MATCH_REASONS = new Set(["image", "ocr", "caption", "label", "title"]);
 
@@ -123,7 +124,9 @@ function normalizeResult(raw) {
     video_id: String(raw.video_id),
     title: raw.title ? String(raw.title) : "Untitled video",
     channel: raw.channel ? String(raw.channel) : "Unknown channel",
+    channel_id: raw.channel_id ? String(raw.channel_id) : "",
     views: Number.isFinite(Number(raw.views)) ? Number(raw.views) : null,
+    is_short: raw.is_short === true ? true : raw.is_short === false ? false : null,
     ocr_text: raw.ocr_text ? String(raw.ocr_text) : "",
     score: Number.isFinite(Number(raw.score)) ? Number(raw.score) : null,
     outlier_score: Number.isFinite(Number(raw.outlier_score))
@@ -159,6 +162,8 @@ function normalizePayload(payload) {
     search_id: payload?.search_id ? String(payload.search_id) : null,
     next_cursor: next == null || next === "" ? null : String(next),
     results: rows.map(normalizeResult).filter(Boolean),
+    channel: payload?.channel ? String(payload.channel) : null,
+    channel_id: payload?.channel_id ? String(payload.channel_id) : null,
   };
 }
 
@@ -231,6 +236,8 @@ function pageParams(options) {
   const stoppers = joinSlugs(options.scroll_stopper);
   if (curiosity) params.curiosity_type = curiosity;
   if (stoppers) params.scroll_stopper = stoppers;
+  if (options.is_short === true || options.is_short === "true") params.is_short = "true";
+  if (options.is_short === false || options.is_short === "false") params.is_short = "false";
   return params;
 }
 
@@ -347,6 +354,34 @@ export async function searchByImage(file, options = {}) {
  * @param {string} cursor
  * @param {{ limit?: number, signal?: AbortSignal }} [options]
  */
+/**
+ * @param {string} channelId
+ * @param {{ limit?: number, sort?: "newest" | "views" | "outlier", cursor?: string, exclude?: string[], curiosity_type?: string[] | string, scroll_stopper?: string[] | string, is_short?: boolean | string, signal?: AbortSignal }} [options]
+ */
+export async function searchChannel(channelId, options = {}) {
+  const id = String(channelId || "").trim();
+  if (!id && !options.cursor) {
+    return { search_id: null, next_cursor: null, results: [], channel: null, channel_id: null };
+  }
+
+  if (isMockMode()) {
+    try {
+      return normalizePayload(
+        await mockChannel(id, { ...options, limit: options.limit ?? config.defaultLimit }),
+      );
+    } catch (error) {
+      if (error?.name === "SearchExpiredError") throw new SearchExpiredError(error.message);
+      throw error;
+    }
+  }
+
+  const params = {
+    ...pageParams({ ...options, sort: options.sort || "newest", rerank: false }),
+  };
+  if (id) params.channel_id = id;
+  return request("/api/channel", params, options.signal);
+}
+
 export async function searchByCursor(cursor, options = {}) {
   const next = String(cursor || "").trim();
   if (!next) return { search_id: null, next_cursor: null, results: [] };
@@ -367,7 +402,7 @@ export async function searchByCursor(cursor, options = {}) {
   }
 
   return request(
-    "/api/search",
+    options.path || "/api/search",
     { cursor: next, limit: options.limit ?? config.defaultLimit },
     options.signal,
   );
