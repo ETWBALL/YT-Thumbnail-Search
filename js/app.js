@@ -1,5 +1,6 @@
-import { isMockMode } from "./config.js";
+import { config, isMockMode } from "./config.js";
 import {
+  SearchExpiredError,
   searchSimilar,
   searchThumbnails,
   thumbnailUrl,
@@ -14,23 +15,61 @@ const statusEl = document.getElementById("status");
 const toolbar = document.getElementById("toolbar");
 const resultMeta = document.getElementById("result-meta");
 const sortSelect = document.getElementById("sort-select");
+const rerankToggle = document.getElementById("rerank-toggle");
+const rerankNote = document.getElementById("rerank-note");
 const modePill = document.getElementById("mode-pill");
+const pager = document.getElementById("pager");
+const pageStatus = document.getElementById("page-status");
+const loadMoreBtn = document.getElementById("load-more");
+const retryBtn = document.getElementById("retry-page");
+const endNote = document.getElementById("end-note");
+const sentinel = document.getElementById("scroll-sentinel");
 const dialog = document.getElementById("detail-dialog");
 const detailImage = document.getElementById("detail-image");
 const detailTitle = document.getElementById("detail-title");
 const detailChannel = document.getElementById("detail-channel");
 const detailOcr = document.getElementById("detail-ocr");
 const detailMatch = document.getElementById("detail-match");
+const detailCaption = document.getElementById("detail-caption");
+const detailLabels = document.getElementById("detail-labels");
+const detailRerank = document.getElementById("detail-rerank");
+const detailCaptionWrap = document.getElementById("detail-caption-wrap");
+const detailLabelsWrap = document.getElementById("detail-labels-wrap");
+const detailRerankWrap = document.getElementById("detail-rerank-wrap");
+
+const REASON_LABELS = {
+  image: "Image",
+  ocr: "OCR text",
+  caption: "Caption",
+  label: "Label",
+  title: "Title",
+};
 
 const state = {
   query: "",
   similarId: "",
+  similarTitle: "",
   sort: "match",
+  rerank: false,
   results: [],
+  seen: new Set(),
+  searchId: null,
+  nextCursor: null,
+  loading: false,
+  loadingMore: false,
+  pageError: false,
   abort: null,
 };
 
 modePill.textContent = isMockMode() ? "Mock results" : "Live API";
+
+const observer = new IntersectionObserver(
+  (entries) => {
+    if (entries.some((entry) => entry.isIntersecting)) loadMore();
+  },
+  { rootMargin: "800px" },
+);
+observer.observe(sentinel);
 
 function formatViews(views) {
   if (views == null) return "";
@@ -40,11 +79,42 @@ function formatViews(views) {
   return `${views} views`;
 }
 
-function matchLabel(match) {
-  if (match === "visual") return "Visual";
-  if (match === "text") return "Text";
-  if (match === "both") return "Visual + text";
-  return "";
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function highlightTerms(text, terms) {
+  const escaped = escapeHtml(text);
+  const unique = [...new Set((terms || []).map((term) => String(term).trim()).filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+  if (!unique.length) return escaped;
+  const pattern = unique.map((term) => escapeRegExp(escapeHtml(term))).join("|");
+  return escaped.replace(
+    new RegExp(`(^|[^A-Za-z0-9])(${pattern})(?=$|[^A-Za-z0-9])`, "gi"),
+    "$1<mark>$2</mark>",
+  );
+}
+
+function highlightSource(result) {
+  if (result.matched_terms?.length) return result.matched_terms;
+  return state.query
+    .toLowerCase()
+    .replace(/[^a-z0-9$+\- ]+/g, " ")
+    .split(/\s+/)
+    .filter((token) => token.length > 1);
+}
+
+function reasonLabels(result) {
+  return (result.match_reasons || []).map((reason) => REASON_LABELS[reason]).filter(Boolean);
 }
 
 function setStatus(message, kind = "") {
@@ -67,7 +137,29 @@ function writeUrl() {
   else if (state.query) url.searchParams.set("q", state.query);
   if (state.sort !== "match") url.searchParams.set("sort", state.sort);
   else url.searchParams.delete("sort");
+  if (state.rerank) url.searchParams.set("rerank", "1");
+  else url.searchParams.delete("rerank");
   history.replaceState(null, "", url);
+}
+
+function updateMeta() {
+  const count = state.results.length;
+  if (state.similarId) {
+    resultMeta.textContent = `${count} similar thumbnail${count === 1 ? "" : "s"}`;
+    return;
+  }
+  resultMeta.textContent = `${count} match${count === 1 ? "" : "es"}`;
+}
+
+function updatePager() {
+  const hasResults = state.results.length > 0;
+  pager.hidden = !hasResults;
+  pageStatus.hidden = !state.loadingMore;
+  pageStatus.textContent = state.loadingMore ? "Loading more thumbnails…" : "";
+  retryBtn.hidden = !state.pageError;
+  const canLoadMore = Boolean(state.nextCursor) && !state.loadingMore && !state.pageError;
+  loadMoreBtn.hidden = !canLoadMore;
+  endNote.hidden = !(hasResults && !state.nextCursor && !state.loadingMore && !state.pageError);
 }
 
 function renderSkeletons(count = 8) {
@@ -93,149 +185,218 @@ function openDetail(result) {
   detailChannel.textContent = [result.channel, formatViews(result.views)]
     .filter(Boolean)
     .join(" · ");
-  detailMatch.textContent = matchLabel(result.match);
-  detailOcr.textContent = result.ocr_text || "No OCR text returned for this thumbnail.";
+  detailMatch.textContent = reasonLabels(result).join(" · ");
+  const ocr = result.ocr_text || "No OCR text returned for this thumbnail.";
+  detailOcr.innerHTML = result.ocr_text
+    ? highlightTerms(ocr, highlightSource(result))
+    : escapeHtml(ocr);
+
+  if (result.caption) {
+    detailCaptionWrap.hidden = false;
+    detailCaption.textContent = result.caption;
+  } else {
+    detailCaptionWrap.hidden = true;
+    detailCaption.textContent = "";
+  }
+
+  if (result.labels?.length) {
+    detailLabelsWrap.hidden = false;
+    detailLabels.textContent = result.labels.join(" · ");
+  } else {
+    detailLabelsWrap.hidden = true;
+    detailLabels.textContent = "";
+  }
+
+  if (result.rerank_score != null || result.rerank_reason) {
+    detailRerankWrap.hidden = false;
+    const score = result.rerank_score != null ? result.rerank_score.toFixed(2) : "";
+    detailRerank.textContent = [score && `Score ${score}`, result.rerank_reason]
+      .filter(Boolean)
+      .join(" — ");
+  } else {
+    detailRerankWrap.hidden = true;
+    detailRerank.textContent = "";
+  }
+
   dialog.showModal();
 }
 
-function renderResults(results) {
-  grid.innerHTML = "";
-  const fragment = document.createDocumentFragment();
+function createCard(result) {
+  const card = document.createElement("article");
+  card.className = "card";
+  card.dataset.videoId = result.video_id;
 
-  for (const result of results) {
-    const card = document.createElement("article");
-    card.className = "card";
+  const href = watchUrl(result.video_id);
+  const thumb = document.createElement("a");
+  thumb.className = "thumb-wrap";
+  thumb.href = href;
+  thumb.target = "_blank";
+  thumb.rel = "noopener noreferrer";
 
-    const href = watchUrl(result.video_id);
-    const thumb = document.createElement("a");
-    thumb.className = "thumb-wrap";
-    thumb.href = href;
-    thumb.target = "_blank";
-    thumb.rel = "noopener noreferrer";
+  const img = document.createElement("img");
+  img.src = thumbnailUrl(result.video_id);
+  img.alt = result.title;
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.width = 480;
+  img.height = 360;
+  thumb.appendChild(img);
 
-    const img = document.createElement("img");
-    img.src = thumbnailUrl(result.video_id);
-    img.alt = result.title;
-    img.loading = "lazy";
-    img.decoding = "async";
-    img.width = 480;
-    img.height = 360;
-    thumb.appendChild(img);
-
-    if (result.outlier_score != null) {
-      const badge = document.createElement("span");
-      badge.className = "badge";
-      badge.textContent = `${result.outlier_score.toFixed(1)}x`;
-      thumb.appendChild(badge);
-    }
-
-    if (result.match) {
-      const pill = document.createElement("span");
-      pill.className = `match-pill ${result.match}`;
-      pill.textContent = matchLabel(result.match);
-      thumb.appendChild(pill);
-    }
-
-    if (result.ocr_text) {
-      const ocr = document.createElement("span");
-      ocr.className = "ocr-hover";
-      ocr.textContent = result.ocr_text;
-      thumb.appendChild(ocr);
-    }
-
-    const body = document.createElement("div");
-    body.className = "card-body";
-
-    const title = document.createElement("a");
-    title.className = "card-title";
-    title.href = href;
-    title.target = "_blank";
-    title.rel = "noopener noreferrer";
-    title.textContent = result.title;
-
-    const meta = document.createElement("p");
-    meta.className = "card-meta";
-    meta.textContent = [result.channel, formatViews(result.views)]
-      .filter(Boolean)
-      .join(" · ");
-
-    const actions = document.createElement("div");
-    actions.className = "card-actions";
-
-    const similarBtn = document.createElement("button");
-    similarBtn.type = "button";
-    similarBtn.textContent = "Similar";
-    similarBtn.addEventListener("click", () =>
-      runSimilar(result.video_id, result.title),
-    );
-
-    const detailBtn = document.createElement("button");
-    detailBtn.type = "button";
-    detailBtn.textContent = "Details";
-    detailBtn.addEventListener("click", () => openDetail(result));
-
-    actions.append(similarBtn, detailBtn);
-    body.append(title, meta, actions);
-    card.append(thumb, body);
-    fragment.appendChild(card);
+  if (result.outlier_score != null) {
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = `${result.outlier_score.toFixed(1)}x`;
+    thumb.appendChild(badge);
   }
 
+  if (result.ocr_text) {
+    const ocr = document.createElement("span");
+    ocr.className = "ocr-hover";
+    ocr.innerHTML = highlightTerms(result.ocr_text, highlightSource(result));
+    thumb.appendChild(ocr);
+  }
+
+  const body = document.createElement("div");
+  body.className = "card-body";
+
+  const title = document.createElement("a");
+  title.className = "card-title";
+  title.href = href;
+  title.target = "_blank";
+  title.rel = "noopener noreferrer";
+  title.textContent = result.title;
+
+  const meta = document.createElement("p");
+  meta.className = "card-meta";
+  meta.textContent = [result.channel, formatViews(result.views)]
+    .filter(Boolean)
+    .join(" · ");
+
+  const reasons = document.createElement("div");
+  reasons.className = "reason-chips";
+  for (const reason of result.match_reasons || []) {
+    const chip = document.createElement("span");
+    chip.className = `reason-chip ${reason}`;
+    chip.textContent = REASON_LABELS[reason] || reason;
+    reasons.appendChild(chip);
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "card-actions";
+
+  const similarBtn = document.createElement("button");
+  similarBtn.type = "button";
+  similarBtn.textContent = "Similar";
+  similarBtn.addEventListener("click", () => runSimilar(result.video_id, result.title));
+
+  const detailBtn = document.createElement("button");
+  detailBtn.type = "button";
+  detailBtn.textContent = "Details";
+  detailBtn.addEventListener("click", () => openDetail(result));
+
+  actions.append(similarBtn, detailBtn);
+  body.append(title, meta);
+  if (reasons.childNodes.length) body.append(reasons);
+  body.append(actions);
+  card.append(thumb, body);
+  return card;
+}
+
+function appendResults(results) {
+  const fragment = document.createDocumentFragment();
+  for (const result of results) {
+    if (state.seen.has(result.video_id)) continue;
+    state.seen.add(result.video_id);
+    state.results.push(result);
+    fragment.appendChild(createCard(result));
+  }
   grid.appendChild(fragment);
 }
 
-function sortResults(results) {
-  if (state.sort === "outlier") {
-    return [...results].sort(
-      (a, b) => (b.outlier_score || 0) - (a.outlier_score || 0),
-    );
+function requestOptions(extra = {}) {
+  return {
+    limit: config.defaultLimit,
+    sort: state.sort,
+    rerank: state.rerank,
+    signal: state.abort.signal,
+    ...extra,
+  };
+}
+
+async function fetchPage(extra = {}) {
+  if (state.similarId) {
+    return searchSimilar(state.similarId, requestOptions(extra));
   }
-  return results;
+  return searchThumbnails(state.query, requestOptions(extra));
+}
+
+async function fetchPageWithFallback(extra = {}) {
+  try {
+    return await fetchPage(extra);
+  } catch (error) {
+    if (error instanceof SearchExpiredError && state.results.length) {
+      return fetchPage({ exclude: [...state.seen] });
+    }
+    throw error;
+  }
 }
 
 async function runSearch(query) {
   const q = query.trim();
   state.query = q;
   state.similarId = "";
+  state.similarTitle = "";
   input.value = q;
   writeUrl();
 
   if (!q) {
-    state.results = [];
-    grid.innerHTML = "";
+    resetResults();
     toolbar.hidden = true;
+    pager.hidden = true;
     setStatus("");
     return;
   }
 
-  await load(() =>
-    searchThumbnails(q, { sort: state.sort, signal: state.abort.signal }),
-  );
+  await startSearch();
 }
 
 async function runSimilar(videoId, title = "") {
   state.similarId = videoId;
+  state.similarTitle = title;
   state.query = "";
   writeUrl();
   input.value = title ? `Similar to: ${title}` : `Similar to ${videoId}`;
-  await load(() =>
-    searchSimilar(videoId, { sort: state.sort, signal: state.abort.signal }),
-  );
+  await startSearch();
 }
 
-async function load(fetcher) {
+function resetResults() {
+  state.results = [];
+  state.seen = new Set();
+  state.searchId = null;
+  state.nextCursor = null;
+  state.pageError = false;
+  state.loadingMore = false;
+  grid.innerHTML = "";
+}
+
+async function startSearch() {
   state.abort?.abort();
   state.abort = new AbortController();
+  state.loading = true;
+  resetResults();
   toolbar.hidden = true;
+  pager.hidden = true;
   setStatus("");
   renderSkeletons();
 
   try {
-    const payload = await fetcher();
-    const results = sortResults(payload.results || []);
-    state.results = results;
+    const payload = await fetchPage();
     grid.innerHTML = "";
+    state.searchId = payload.search_id;
+    state.nextCursor = payload.next_cursor;
+    appendResults(payload.results || []);
 
-    if (!results.length) {
+    if (!state.results.length) {
       toolbar.hidden = true;
       resultMeta.textContent = "";
       setStatus("No matches. Try a different description or one of the examples.");
@@ -243,11 +404,8 @@ async function load(fetcher) {
     }
 
     toolbar.hidden = false;
-    const label = state.similarId
-      ? `${results.length} similar thumbnail${results.length === 1 ? "" : "s"}`
-      : `${results.length} match${results.length === 1 ? "" : "es"}`;
-    resultMeta.textContent = label;
-    renderResults(results);
+    updateMeta();
+    updatePager();
   } catch (error) {
     if (error?.name === "AbortError") return;
     grid.innerHTML = "";
@@ -257,6 +415,39 @@ async function load(fetcher) {
       error?.message || "Something went wrong while searching. Try again.",
       "error",
     );
+  } finally {
+    state.loading = false;
+  }
+}
+
+async function loadMore() {
+  if (state.loading || state.loadingMore || state.pageError) return;
+  if (!state.nextCursor || !state.results.length) return;
+
+  state.loadingMore = true;
+  state.pageError = false;
+  updatePager();
+
+  try {
+    let guard = 0;
+    while (state.nextCursor && guard < 4) {
+      guard += 1;
+      const payload = await fetchPageWithFallback({ cursor: state.nextCursor });
+      state.searchId = payload.search_id || state.searchId;
+      state.nextCursor = payload.next_cursor;
+      const before = state.results.length;
+      appendResults(payload.results || []);
+      if (state.results.length > before || !state.nextCursor) break;
+    }
+    updateMeta();
+  } catch (error) {
+    if (error?.name === "AbortError") return;
+    state.pageError = true;
+    pageStatus.hidden = false;
+    pageStatus.textContent = error?.message || "Could not load more results.";
+  } finally {
+    state.loadingMore = false;
+    updatePager();
   }
 }
 
@@ -274,8 +465,22 @@ chips.addEventListener("click", (event) => {
 sortSelect.addEventListener("change", () => {
   state.sort = sortSelect.value;
   writeUrl();
-  if (state.similarId) runSimilar(state.similarId, input.value.replace(/^Similar to:\s*/, ""));
+  if (state.similarId) runSimilar(state.similarId, state.similarTitle);
   else if (state.query) runSearch(state.query);
+});
+
+rerankToggle.addEventListener("change", () => {
+  state.rerank = rerankToggle.checked;
+  rerankNote.hidden = !state.rerank;
+  writeUrl();
+  if (state.similarId) runSimilar(state.similarId, state.similarTitle);
+  else if (state.query) runSearch(state.query);
+});
+
+loadMoreBtn.addEventListener("click", () => loadMore());
+retryBtn.addEventListener("click", () => {
+  state.pageError = false;
+  loadMore();
 });
 
 const params = new URLSearchParams(window.location.search);
@@ -283,6 +488,11 @@ const initialSort = params.get("sort");
 if (initialSort === "outlier" || initialSort === "match") {
   state.sort = initialSort;
   sortSelect.value = initialSort;
+}
+if (params.get("rerank") === "1" || params.get("rerank") === "true") {
+  state.rerank = true;
+  rerankToggle.checked = true;
+  rerankNote.hidden = false;
 }
 
 const similar = params.get("similar");

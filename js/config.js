@@ -29,8 +29,9 @@ const apiParam = params.get("api");
 export const config = {
   mode: modeParam || readStored("thumbnailSearch.mode") || "mock",
   apiBase: apiParam || readStored("thumbnailSearch.apiBase") || "",
-  defaultLimit: 24,
+  defaultLimit: 36,
   mockDelayMs: 160,
+  mockRerankDelayMs: 420,
 };
 
 export function isMockMode() {

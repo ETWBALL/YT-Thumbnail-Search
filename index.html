@@ -68,11 +68,25 @@
                 <option value="outlier">Outlier score</option>
               </select>
             </label>
+            <label class="rerank">
+              <input type="checkbox" id="rerank-toggle" />
+              AI rerank
+            </label>
           </div>
         </div>
+        <p class="rerank-note" id="rerank-note" hidden>
+          AI rerank can be slower.
+        </p>
 
         <div class="status" id="status" hidden></div>
         <div class="grid" id="results-grid"></div>
+        <div id="scroll-sentinel" class="scroll-sentinel" aria-hidden="true"></div>
+        <div class="pager" id="pager" hidden>
+          <p class="page-status" id="page-status" hidden>Loading more thumbnails…</p>
+          <button type="button" id="load-more">Load more</button>
+          <button type="button" id="retry-page" hidden>Retry</button>
+          <p class="end-note" id="end-note" hidden>End of results</p>
+        </div>
       </section>
     </main>
 
@@ -88,6 +102,18 @@
           <p id="detail-channel"></p>
           <p class="detail-ocr-label">Text on thumbnail</p>
           <p class="detail-ocr" id="detail-ocr"></p>
+          <div id="detail-caption-wrap" hidden>
+            <p class="detail-ocr-label">Caption</p>
+            <p class="detail-ocr" id="detail-caption"></p>
+          </div>
+          <div id="detail-labels-wrap" hidden>
+            <p class="detail-ocr-label">Labels</p>
+            <p class="detail-ocr" id="detail-labels"></p>
+          </div>
+          <div id="detail-rerank-wrap" hidden>
+            <p class="detail-ocr-label">AI rerank</p>
+            <p class="detail-ocr" id="detail-rerank"></p>
+          </div>
         </div>
       </form>
     </dialog>

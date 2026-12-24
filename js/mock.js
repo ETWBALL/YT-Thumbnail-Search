@@ -1,217 +1,30 @@
 /**
  * Fixture search used when config.mode !== "live".
  * Real YouTube video IDs so thumbnails load from i.ytimg.com.
- * Query "simulate error" forces the error state for UI review.
+ *
+ * Review queries:
+ *   simulate error   first-page error state
+ *   expire cursor    first next-page request returns an expired cursor
+ *   xyzzy            empty results
  */
 
 import { config } from "./config.js";
-
-const CATALOG = [
-  {
-    video_id: "86hXlxEx6Xw",
-    title: "How to Make a Viral Before & After YouTube Thumbnail in Canva!",
-    channel: "Saqib A. Najmi",
-    views: 84200,
-    ocr_text: "BEFORE AFTER SUBSCRIBERS 80 55K",
-    outlier_score: 4.1,
-    tags: ["before", "after", "split", "subscribers", "graph"],
-  },
-  {
-    video_id: "mP7p9QTayXk",
-    title: "-145 Pound Weight Loss Transformation. Before and After Photos/Videos",
-    channel: "Felicia Keathley",
-    views: 16900000,
-    ocr_text: "BEFORE AFTER -145 TRANSFORMATION",
-    outlier_score: 8.6,
-    tags: ["before", "after", "split", "transformation"],
-  },
-  {
-    video_id: "KOnnivKU1PU",
-    title: "I transformed in 6 Months on Mounjaro: The Honest Review (With Before & After Photos)",
-    channel: "FatOldClimber",
-    views: 412000,
-    ocr_text: "Mounjaro Before After Incredible results in 6 months",
-    outlier_score: 5.3,
-    tags: ["before", "after", "split", "transformation"],
-  },
-  {
-    video_id: "RZ2XJXFLQcY",
-    title: "Realistic 90 Day Weight Loss Transformation (new thumbnail)",
-    channel: "Beardy Day Freedom",
-    views: 228000,
-    ocr_text: "-30 LBS",
-    outlier_score: 3.2,
-    tags: ["before", "after", "split", "transformation"],
-  },
-  {
-    video_id: "eLh9aqnzwq0",
-    title: "SHOCKING DIY WHOLE HOME RENOVATION! With Before And After In Every Room & Outside",
-    channel: "Abbotts At Home - DIY",
-    views: 1900000,
-    ocr_text: "BYE BYE 1990's With Purchase & Sales Price",
-    outlier_score: 6.4,
-    tags: ["before", "after", "split", "kitchen", "renovation"],
-  },
-  {
-    video_id: "DZi9okLA8No",
-    title: "Making a Viral YouTube Thumbnail in 2 Minutes | (Before & After)",
-    channel: "SuminCreates",
-    views: 67300,
-    ocr_text: "Thumbnail in 2 min? LEVEL UP become unrecognisable",
-    outlier_score: 2.4,
-    tags: ["before", "after", "split", "thumbnail"],
-  },
-  {
-    video_id: "jSJhJ8SUQ5I",
-    title: "13 UNIQUE FACTS ABOUT BLACK CATS!",
-    channel: "KittyTips",
-    views: 156000,
-    ocr_text: "THEY ARE NOT LIKE OTHER CATS",
-    outlier_score: 3.8,
-    tags: ["black", "cat", "animal"],
-  },
-  {
-    video_id: "UT19UGjuoQc",
-    title: "9 SURPRISING FACTS ABOUT BLACK CATS!",
-    channel: "The Curious Cat",
-    views: 42100,
-    ocr_text: "THEY ARE NOT LIKE OTHER CATS",
-    outlier_score: 2.1,
-    tags: ["black", "cat", "animal"],
-  },
-  {
-    video_id: "WVOVKHQ0N4I",
-    title: "Are Black Cats Unlucky? - Simon's Cat | LOGIC #13",
-    channel: "Simon's Cat",
-    views: 2100000,
-    ocr_text: "LUCKY OR UNLUCKY?",
-    outlier_score: 1.7,
-    tags: ["black", "cat", "animal", "cartoon"],
-  },
-  {
-    video_id: "azMdQfAJwTA",
-    title: "How the Black Cat Became a Symbol of Bad Luck",
-    channel: "Fireside Fables",
-    views: 98000,
-    ocr_text: "Witch's familiar?",
-    outlier_score: 2.9,
-    tags: ["black", "cat", "animal", "witch"],
-  },
-  {
-    video_id: "-XJMGhf6mNA",
-    title: "Funny BLACK cat video compilation - It's HARD to Hold your LAUGH",
-    channel: "Tiger Funnies",
-    views: 5400000,
-    ocr_text: "",
-    outlier_score: 7.2,
-    tags: ["black", "cat", "animal"],
-  },
-  {
-    video_id: "bnvbzb4943k",
-    title: "Cute Black Kittens Compilation - Cutest Video!",
-    channel: "Somm37",
-    views: 35400,
-    ocr_text: "",
-    outlier_score: 1.4,
-    tags: ["black", "cat", "kitten", "animal"],
-  },
-  {
-    video_id: "-1jNcNvhUhU",
-    title: "When Black Cats Are Too Cute to Resist!",
-    channel: "Evolving Friends",
-    views: 188000,
-    ocr_text: "4K ULTRAHD",
-    outlier_score: 2.6,
-    tags: ["black", "cat", "animal"],
-  },
-  {
-    video_id: "I6GV2gzSWgY",
-    title: "Black Cats! #2 --- CAT COMPILATION",
-    channel: "CatVid Repository",
-    views: 760000,
-    ocr_text: "Black Cats",
-    outlier_score: 3.5,
-    tags: ["black", "cat", "animal"],
-  },
-  {
-    video_id: "wGenxbNW3vY",
-    title: "Money Falling from the Sky - Free Background Loop",
-    channel: "zfootage",
-    views: 1200000,
-    ocr_text: "",
-    outlier_score: 4.8,
-    tags: ["money", "falling", "sky", "cash", "dollars"],
-  },
-  {
-    video_id: "LaQjJKTDtf0",
-    title: "Dollars Falling Down Background Video - Wealth Visualization Money Falling",
-    channel: "Motion stock",
-    views: 89000,
-    ocr_text: "",
-    outlier_score: 2.2,
-    tags: ["money", "falling", "sky", "cash", "dollars"],
-  },
-  {
-    video_id: "llmaU4jBTqQ",
-    title: "Dollars Money Falling Free Background Animation Loop footage Motion Graphic Video VFX",
-    channel: "Karen Hovsepyan",
-    views: 64000,
-    ocr_text: "",
-    outlier_score: 1.9,
-    tags: ["money", "falling", "sky", "cash", "dollars"],
-  },
-  {
-    video_id: "6cT-5TxrmmE",
-    title: "Free Falling of One American Dollars Rain Money Rain on green screen Background",
-    channel: "Motion Made",
-    views: 143000,
-    ocr_text: "",
-    outlier_score: 2.7,
-    tags: ["money", "falling", "sky", "cash", "dollars"],
-  },
-  {
-    video_id: "D5nL8ktsZ7g",
-    title: "copyright free Dollar Money stacks falling green screen effect",
-    channel: "Zahid Official tech",
-    views: 2700,
-    ocr_text: "",
-    outlier_score: 1.1,
-    tags: ["money", "cash", "dollars", "stacks"],
-  },
-  {
-    video_id: "ktyJIj6i4Qw",
-    title: "If You Can Carry $1,000,000 You Keep It!",
-    channel: "MrBeast",
-    views: 148000000,
-    ocr_text: "",
-    outlier_score: 9.4,
-    tags: ["money", "cash", "dollars", "stacks"],
-  },
-  {
-    video_id: "ORUX1lHbOa8",
-    title: "I Opened A FREE BANK",
-    channel: "MrBeast",
-    views: 92000000,
-    ocr_text: "BEAST BANK OPEN $ FREE $ MONEY",
-    outlier_score: 6.8,
-    tags: ["money", "cash", "bank"],
-  },
-];
+import { MOCK_CATALOG } from "./mock-catalog.js";
+class MockExpiredError extends Error {
+  constructor(message = "Search expired. Restarting from the results already shown.") {
+    super(message);
+    this.name = "SearchExpiredError";
+    this.code = "search_expired";
+    this.status = 410;
+  }
+}
 
 const STOPWORDS = new Set([
-  "a",
-  "an",
-  "the",
-  "of",
-  "and",
-  "or",
-  "in",
-  "on",
-  "with",
-  "from",
-  "to",
-  "for",
+  "a", "an", "the", "of", "and", "or", "in", "on", "with", "from", "to", "for",
 ]);
+
+const sessions = new Map();
+const expireSessions = new Set();
 
 function tokenize(text) {
   return String(text || "")
@@ -237,32 +50,66 @@ function delay(ms, signal) {
   });
 }
 
-function scoreItem(item, tokens) {
-  if (!tokens.length) return null;
-  const visualHay = `${item.tags.join(" ")} ${item.title}`.toLowerCase();
-  const textHay = String(item.ocr_text || "").toLowerCase();
-  let visualHits = 0;
-  let textHits = 0;
-
-  for (const token of tokens) {
-    const inVisual = visualHay.includes(token);
-    const inText = textHay.includes(token);
-    if (inVisual) visualHits += 1;
-    if (inText) textHits += 1;
-  }
-
-  if (!visualHits && !textHits) return null;
-
-  const coverage = (visualHits + textHits) / (tokens.length * 2);
-  const match =
-    visualHits && textHits ? "both" : textHits ? "text" : "visual";
-  const score = Math.min(0.99, 0.45 + coverage * 0.5 + visualHits * 0.04);
-
-  return { match, score };
+function encodeCursor(payload) {
+  return btoa(JSON.stringify(payload));
 }
 
-function toResult(item, extra) {
-  return {
+function decodeCursor(cursor) {
+  try {
+    return JSON.parse(atob(cursor));
+  } catch {
+    return null;
+  }
+}
+
+function includesToken(hay, token) {
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${escaped}(?=$|[^a-z0-9])`, "i").test(String(hay || ""));
+}
+
+function scoreItem(item, tokens, query) {
+  if (/^expire cursor$/i.test(query.trim())) {
+    return {
+      match: "visual",
+      match_reasons: ["image", "title"],
+      matched_terms: ["expire", "cursor"],
+      score: 0.7,
+    };
+  }
+  if (!tokens.length) return null;
+
+  const reasons = [];
+  const matched = [];
+  const fields = [
+    ["image", `${item.tags.join(" ")} ${item.caption}`],
+    ["ocr", item.ocr_text],
+    ["caption", item.caption],
+    ["label", item.labels.join(" ")],
+    ["title", item.title],
+  ];
+
+  for (const token of tokens) {
+    let hit = false;
+    for (const [reason, hay] of fields) {
+      if (includesToken(hay, token)) {
+        hit = true;
+        if (!reasons.includes(reason)) reasons.push(reason);
+      }
+    }
+    if (hit) matched.push(token);
+  }
+
+  if (!reasons.length || matched.length < tokens.length) return null;
+
+  const visual = reasons.includes("image") || reasons.includes("label") || reasons.includes("caption");
+  const text = reasons.includes("ocr") || reasons.includes("title");
+  const match = visual && text ? "both" : text ? "text" : "visual";
+  const score = Math.min(0.99, 0.42 + matched.length * 0.08 + reasons.length * 0.04);
+  return { match, match_reasons: reasons, matched_terms: matched, score };
+}
+
+function toResult(item, extra, rerank) {
+  const result = {
     video_id: item.video_id,
     title: item.title,
     channel: item.channel,
@@ -271,54 +118,148 @@ function toResult(item, extra) {
     outlier_score: item.outlier_score,
     score: extra.score,
     match: extra.match,
+    match_reasons: extra.match_reasons,
+    matched_terms: extra.matched_terms,
+    caption: item.caption,
+    labels: item.labels,
+  };
+  if (rerank) {
+    const reasonBoost = (extra.match_reasons?.length || 0) * 0.04;
+    result.rerank_score = Math.min(
+      0.99,
+      0.35 + (item.outlier_score || 0) / 20 + reasonBoost + (extra.score || 0) * 0.2,
+    );
+    result.rerank_reason = extra.match_reasons?.includes("ocr")
+      ? "OCR text and thumbnail cues both support this query."
+      : "Thumbnail labels and visual cues support this query.";
+  }
+  return result;
+}
+
+function applySort(results, sort, rerank) {
+  const copy = [...results];
+  if (rerank) {
+    copy.sort((a, b) => (b.rerank_score || 0) - (a.rerank_score || 0));
+    return copy;
+  }
+  if (sort === "outlier") {
+    copy.sort((a, b) => (b.outlier_score || 0) - (a.outlier_score || 0));
+    return copy;
+  }
+  copy.sort((a, b) => (b.score || 0) - (a.score || 0));
+  return copy;
+}
+
+function pageFromSession(session, { cursor, exclude, limit }) {
+  let offset = 0;
+  if (cursor) {
+    const decoded = decodeCursor(cursor);
+    if (!decoded || decoded.sid !== session.id) {
+      throw new MockExpiredError("Search cursor is invalid.");
+    }
+    offset = Number(decoded.offset) || 0;
+  }
+
+  const blocked = new Set(exclude || []);
+  const slice = [];
+  let index = cursor ? offset : 0;
+  for (; index < session.results.length && slice.length < limit; index += 1) {
+    const item = session.results[index];
+    if (!blocked.has(item.video_id)) slice.push(item);
+  }
+  const next_cursor =
+    index < session.results.length
+      ? encodeCursor({ sid: session.id, offset: index })
+      : null;
+
+  return {
+    search_id: session.id,
+    next_cursor,
+    results: slice,
   };
 }
 
-function applySort(results, sort) {
-  if (sort === "outlier") {
-    return [...results].sort(
-      (a, b) => (b.outlier_score || 0) - (a.outlier_score || 0),
-    );
-  }
-  return [...results].sort((a, b) => (b.score || 0) - (a.score || 0));
+function newSession(results) {
+  const id = `mock-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const session = { id, results };
+  sessions.set(id, session);
+  return session;
 }
 
-export async function mockSearch(query, { limit, sort, signal } = {}) {
-  await delay(config.mockDelayMs, signal);
-  if (/^simulate error$/i.test(query.trim())) {
+function sessionFromCursor(cursor) {
+  const decoded = decodeCursor(cursor);
+  if (!decoded?.sid || !sessions.has(decoded.sid)) {
+    throw new MockExpiredError("Search cursor is invalid.");
+  }
+  return sessions.get(decoded.sid);
+}
+
+export async function mockSearch(query, options = {}) {
+  const rerank = Boolean(options.rerank);
+  await delay(rerank ? config.mockRerankDelayMs : config.mockDelayMs, options.signal);
+
+  const q = String(query || "").trim();
+  if (/^simulate error$/i.test(q) && !options.cursor && !options.exclude?.length) {
     throw new Error("Search failed. The mock API was asked to simulate an error.");
   }
 
-  const tokens = tokenize(query);
-  const ranked = [];
-  for (const item of CATALOG) {
-    const scored = scoreItem(item, tokens);
-    if (scored) ranked.push(toResult(item, scored));
+  if (options.cursor) {
+    const session = sessionFromCursor(options.cursor);
+    if (expireSessions.has(session.id)) {
+      expireSessions.delete(session.id);
+      throw new MockExpiredError();
+    }
+    return pageFromSession(session, options);
   }
 
-  return { results: applySort(ranked, sort).slice(0, limit) };
+  const tokens = tokenize(q);
+  const ranked = [];
+  for (const item of MOCK_CATALOG) {
+    const scored = scoreItem(item, tokens, q);
+    if (scored) ranked.push(toResult(item, scored, rerank));
+  }
+
+  const session = newSession(applySort(ranked, options.sort, rerank));
+  if (/^expire cursor$/i.test(q) && !options.exclude?.length) {
+    expireSessions.add(session.id);
+  }
+  return pageFromSession(session, { ...options, cursor: null });
 }
 
-export async function mockSimilar(videoId, { limit, sort, signal } = {}) {
-  await delay(config.mockDelayMs, signal);
-  const source = CATALOG.find((item) => item.video_id === videoId);
-  if (!source) return { results: [] };
+export async function mockSimilar(videoId, options = {}) {
+  const rerank = Boolean(options.rerank);
+  await delay(rerank ? config.mockRerankDelayMs : config.mockDelayMs, options.signal);
 
-  const sourceTags = new Set(source.tags);
-  const ranked = CATALOG.filter((item) => item.video_id !== videoId)
+  if (options.cursor) {
+    const session = sessionFromCursor(options.cursor);
+    return pageFromSession(session, options);
+  }
+
+  const source = MOCK_CATALOG.find((item) => item.video_id === videoId);
+  if (!source) return { search_id: null, next_cursor: null, results: [] };
+
+  const sourceTags = new Set([...source.tags, ...source.labels]);
+  const ranked = MOCK_CATALOG.filter((item) => item.video_id !== videoId)
     .map((item) => {
-      const overlap = item.tags.filter((tag) => sourceTags.has(tag)).length;
+      const overlap = [...item.tags, ...item.labels].filter((tag) => sourceTags.has(tag)).length;
       if (!overlap) return null;
-      return toResult(item, {
-        match: "visual",
-        score: Math.min(0.98, 0.5 + overlap * 0.12),
-      });
+      return toResult(
+        item,
+        {
+          match: "visual",
+          match_reasons: ["image", "label"],
+          matched_terms: [],
+          score: Math.min(0.98, 0.5 + overlap * 0.08),
+        },
+        rerank,
+      );
     })
     .filter(Boolean);
 
-  return { results: applySort(ranked, sort).slice(0, limit) };
+  const session = newSession(applySort(ranked, options.sort, rerank));
+  return pageFromSession(session, { ...options, cursor: null });
 }
 
 export function mockCatalogItem(videoId) {
-  return CATALOG.find((item) => item.video_id === videoId) || null;
+  return MOCK_CATALOG.find((item) => item.video_id === videoId) || null;
 }

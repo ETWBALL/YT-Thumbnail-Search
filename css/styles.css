@@ -135,7 +135,8 @@ main {
 .search button,
 .chips button,
 .card-actions button,
-.detail-close {
+.detail-close,
+.pager button {
   font: inherit;
   cursor: pointer;
 }
@@ -190,6 +191,21 @@ main {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rerank {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.rerank-note {
+  margin: -8px 0 14px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .filters-slot {
@@ -292,6 +308,27 @@ main {
   color: var(--both);
 }
 
+.reason-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reason-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.reason-chip.image { color: var(--visual); }
+.reason-chip.ocr { color: var(--text-match); }
+.reason-chip.caption { color: var(--ok); }
+.reason-chip.label { color: var(--both); }
+.reason-chip.title { color: var(--accent-2); }
+
 .ocr-hover {
   position: absolute;
   left: 0;
@@ -306,6 +343,14 @@ main {
   transform: translateY(6px);
   transition: opacity 0.15s ease, transform 0.15s ease;
   pointer-events: none;
+}
+
+.ocr-hover mark,
+.detail-ocr mark {
+  background: #ffe08a;
+  color: #1a1404;
+  padding: 0 2px;
+  border-radius: 3px;
 }
 
 .thumb-wrap:hover .ocr-hover,
@@ -447,6 +492,34 @@ main {
   padding: 6px 10px;
   background: rgba(0, 0, 0, 0.7);
   color: white;
+}
+
+.scroll-sentinel {
+  height: 1px;
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 20px 0 8px;
+}
+
+.page-status,
+.end-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pager button {
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 12px;
 }
 
 @media (max-width: 640px) {
