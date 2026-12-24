@@ -13,6 +13,7 @@ Each indexed thumbnail keeps:
 - SigLIP 2 embedding
 - OCR text printed on the thumbnail
 - caption and labels from Gemma 4 26B A4B (`gemma-4-26b-a4b-it`) through the Gemini API, when `GEMINI_API_KEY` is available
+- `curiosity_types` and `scroll_stoppers`, stored as slug arrays
 - views, upload date, duration, language, category, subscriber count
 - outlier score when the channel has enough videos
 
@@ -20,7 +21,14 @@ The outlier score is `views / median(views of about 10 recent uploads from the s
 
 SigLIP 2 stays the image-to-search matcher. Gemma is used only to write a short caption and pick labels from a fixed list: before/after split, arrow, shocked face, money, chart, text overlay, comparison, close-up face, animal, product shot.
 
-If `GEMINI_API_KEY` is missing, the caption/label step still runs and leaves those fields empty. It does not invent captions.
+If `GEMINI_API_KEY` is missing, the caption/label/tag step still runs and leaves those fields empty. It does not invent captions or tags.
+
+Curiosity types and scroll stoppers are defined in `thumbnail_search/tag_config.py`. Stored and returned values are slugs:
+
+- curiosity types: `moment`, `story`, `result`, `transformation`, `novelty`
+- scroll stoppers: `face`, `large_face`, `recognizable_face`, `familiar_interface`, `big_round_number`, `money`, `danger_or_movement`, `strong_emotion`, `bright_colors`, `visually_pleasing`
+
+Changing that config file only requires re-running tagging on thumbnails already indexed. Embeddings and OCR do not need to be rebuilt.
 
 ## Setup
 
@@ -67,9 +75,11 @@ To caption thumbnails that are already indexed:
 
 ```bash
 python -m thumbnail_search caption
+python -m thumbnail_search tag
+python -m thumbnail_search tag --force
 ```
 
-Captions and labels are cached by video id so a thumbnail is not captioned twice. Gemma requests can take about 9 to 35 seconds. HTTP 503 and other transient errors are retried with backoff.
+`caption` and `tag` both fill captions, labels, `curiosity_types`, and `scroll_stoppers`. They do not rebuild embeddings or OCR. Results are cached by video id so a thumbnail is not captioned twice. Use `--force` after changing `tag_config.py`. Gemma requests can take about 9 to 35 seconds. HTTP 503 and other transient errors are retried with backoff.
 
 The first run downloads SigLIP 2 weights and RapidOCR models.
 
@@ -121,6 +131,8 @@ Response:
       "matched_terms": ["BEFORE", "AFTER"],
       "caption": "",
       "labels": [],
+      "curiosity_types": [],
+      "scroll_stoppers": [],
       "rerank_score": null
     }
   ]
@@ -141,6 +153,10 @@ Optional filters, applied before the first page is saved:
 - `published_after`, `published_before` (`YYYYMMDD` or `YYYY-MM-DD`)
 - `min_duration`, `max_duration` (seconds)
 - `language`
+- `curiosity_type` — comma-separated curiosity type slugs. A thumbnail matches if it has any of the requested slugs.
+- `scroll_stopper` — comma-separated scroll stopper slugs. A thumbnail matches if it has any of the requested slugs.
+
+When both `curiosity_type` and `scroll_stopper` are set, both groups must match. These filters are applied before the first page is saved.
 
 Similar thumbnails use the same result shape and cursor pagination:
 

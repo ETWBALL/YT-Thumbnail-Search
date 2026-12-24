@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from thumbnail_search.tag_config import curiosity_slugs, parse_filter_slugs, scroll_stopper_slugs
+
 
 def _as_float(value: Any) -> float | None:
     if value is None or value == "":
@@ -32,6 +34,12 @@ def apply_filters(rows: list[dict[str, Any]], filters: dict[str, Any] | None) ->
     min_duration = _as_int(filters.get("min_duration"))
     max_duration = _as_int(filters.get("max_duration"))
     language = str(filters.get("language") or "").strip().lower()
+    curiosity_needed = parse_filter_slugs(
+        filters.get("curiosity_type"), curiosity_slugs(), "curiosity_type"
+    )
+    stopper_needed = parse_filter_slugs(
+        filters.get("scroll_stopper"), scroll_stopper_slugs(), "scroll_stopper"
+    )
 
     for row in rows:
         outlier = row.get("outlier_score")
@@ -62,6 +70,12 @@ def apply_filters(rows: list[dict[str, Any]], filters: dict[str, Any] | None) ->
         if max_duration is not None and (duration is None or int(duration) > max_duration):
             continue
         if language and not row_language.startswith(language):
+            continue
+        row_curiosity = {str(item) for item in (row.get("curiosity_types") or [])}
+        row_stoppers = {str(item) for item in (row.get("scroll_stoppers") or [])}
+        if curiosity_needed and row_curiosity.isdisjoint(curiosity_needed):
+            continue
+        if stopper_needed and row_stoppers.isdisjoint(stopper_needed):
             continue
         filtered.append(row)
     return filtered

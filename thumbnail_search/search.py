@@ -34,6 +34,8 @@ RESULT_FIELDS = [
     "matched_terms",
     "caption",
     "labels",
+    "curiosity_types",
+    "scroll_stoppers",
     "rerank_score",
     "rerank_reason",
     "image_score",
@@ -75,11 +77,7 @@ def _public_result(row: dict[str, Any]) -> dict[str, Any]:
     result = {}
     for field in RESULT_FIELDS:
         value = row.get(field)
-        if field == "labels":
-            result[field] = list(value or [])
-        elif field == "match_reasons":
-            result[field] = list(value or [])
-        elif field == "matched_terms":
+        if field in {"labels", "curiosity_types", "scroll_stoppers", "match_reasons", "matched_terms"}:
             result[field] = list(value or [])
         elif field == "rerank_score":
             result[field] = None if value is None else round(float(value), 6)

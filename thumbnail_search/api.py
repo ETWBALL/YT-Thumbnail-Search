@@ -55,6 +55,8 @@ def _filters_from_query(
     min_duration: int | None,
     max_duration: int | None,
     language: str | None,
+    curiosity_type: str | None = None,
+    scroll_stopper: str | None = None,
 ) -> dict[str, Any]:
     return {
         "min_outlier": min_outlier,
@@ -68,6 +70,8 @@ def _filters_from_query(
         "min_duration": min_duration,
         "max_duration": max_duration,
         "language": language,
+        "curiosity_type": curiosity_type,
+        "scroll_stopper": scroll_stopper,
     }
 
 
@@ -115,6 +119,8 @@ def get_search(
     min_duration: int | None = None,
     max_duration: int | None = None,
     language: str | None = None,
+    curiosity_type: str | None = Query(None, description="Comma-separated curiosity type slugs"),
+    scroll_stopper: str | None = Query(None, description="Comma-separated scroll stopper slugs"),
 ) -> dict:
     _require_index()
     if not cursor and not (q or "").strip():
@@ -139,6 +145,8 @@ def get_search(
                 min_duration,
                 max_duration,
                 language,
+                curiosity_type,
+                scroll_stopper,
             ),
         )
     except SearchExpired as exc:
@@ -179,6 +187,8 @@ def get_similar(
     min_duration: int | None = None,
     max_duration: int | None = None,
     language: str | None = None,
+    curiosity_type: str | None = Query(None, description="Comma-separated curiosity type slugs"),
+    scroll_stopper: str | None = Query(None, description="Comma-separated scroll stopper slugs"),
 ) -> dict:
     _require_index()
     if not cursor and not (video_id or "").strip():
@@ -202,6 +212,8 @@ def get_similar(
                 min_duration,
                 max_duration,
                 language,
+                curiosity_type,
+                scroll_stopper,
             ),
         )
     except SearchExpired as exc:

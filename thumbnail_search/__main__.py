@@ -28,7 +28,11 @@ def main(argv: list[str] | None = None) -> int:
     similar_parser.add_argument("video_id")
     similar_parser.add_argument("--limit", type=int, default=8)
 
-    sub.add_parser("caption", help="Caption indexed thumbnails with Gemma 4 through the Gemini API")
+    caption_parser = sub.add_parser("caption", help="Caption and tag indexed thumbnails with Gemma 4")
+    caption_parser.add_argument("--force", action="store_true", help="Ignore the caption cache and retag")
+
+    tag_parser = sub.add_parser("tag", help="Re-run curiosity and scroll-stopper tagging on indexed thumbnails")
+    tag_parser.add_argument("--force", action="store_true", help="Ignore the caption cache and retag")
 
     rss_parser = sub.add_parser("update-rss", help="Index new uploads from tracked channel RSS feeds")
     rss_parser.add_argument("--loop", action="store_true")
@@ -70,7 +74,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "caption":
         from thumbnail_search.pipeline import caption_indexed_thumbnails
 
-        print(json.dumps(caption_indexed_thumbnails(), indent=2))
+        print(json.dumps(caption_indexed_thumbnails(force=args.force), indent=2))
+        return 0
+
+    if args.command == "tag":
+        from thumbnail_search.pipeline import tag_indexed_thumbnails
+
+        print(json.dumps(tag_indexed_thumbnails(force=args.force), indent=2))
         return 0
 
     if args.command == "update-rss":

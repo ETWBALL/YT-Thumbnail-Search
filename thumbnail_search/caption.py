@@ -13,17 +13,31 @@ from thumbnail_search.config import (
     CAPTION_CACHE_PATH,
     FIXED_LABELS,
     GEMINI_API_BASE,
-    GEMINI_API_KEY,
     GEMINI_CAPTION_MODEL,
     GEMINI_MAX_RETRIES,
     GEMINI_TIMEOUT_SECONDS,
     ensure_data_dirs,
 )
+from thumbnail_search.tag_config import (
+    curiosity_prompt_lines,
+    curiosity_slugs,
+    normalize_slug_list,
+    scroll_stopper_prompt_lines,
+    scroll_stopper_slugs,
+)
 
 UNAVAILABLE_REASON = (
-    "GEMINI_API_KEY is not available. Caption and labels were left empty rather than invented."
+    "GEMINI_API_KEY is not available. Caption, labels, curiosity types, and "
+    "scroll stoppers were left empty rather than invented."
 )
 TRANSIENT_STATUS = {408, 429, 500, 502, 503, 504}
+
+EMPTY_DESCRIPTION = {
+    "caption": "",
+    "labels": [],
+    "curiosity_types": [],
+    "scroll_stoppers": [],
+}
 
 
 def gemini_api_key() -> str:
@@ -60,36 +74,68 @@ def _connect() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS captions (
             video_id TEXT PRIMARY KEY,
             caption TEXT NOT NULL,
-            labels TEXT NOT NULL
+            labels TEXT NOT NULL,
+            curiosity_types TEXT NOT NULL DEFAULT '[]',
+            scroll_stoppers TEXT NOT NULL DEFAULT '[]'
         )
         """
     )
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(captions)").fetchall()}
+    if "curiosity_types" not in columns:
+        conn.execute("ALTER TABLE captions ADD COLUMN curiosity_types TEXT NOT NULL DEFAULT '[]'")
+    if "scroll_stoppers" not in columns:
+        conn.execute("ALTER TABLE captions ADD COLUMN scroll_stoppers TEXT NOT NULL DEFAULT '[]'")
     conn.commit()
     return conn
 
 
-def get_cached_caption(video_id: str) -> tuple[str, list[str]] | None:
+def _loads_list(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(item) for item in value]
+    try:
+        parsed = json.loads(value or "[]")
+    except (TypeError, json.JSONDecodeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [str(item) for item in parsed]
+
+
+def get_cached_caption(video_id: str) -> dict[str, Any] | None:
     with _connect() as conn:
         row = conn.execute(
-            "SELECT caption, labels FROM captions WHERE video_id = ?",
+            """
+            SELECT caption, labels, curiosity_types, scroll_stoppers
+            FROM captions WHERE video_id = ?
+            """,
             (video_id,),
         ).fetchone()
     if row is None:
         return None
-    try:
-        labels = json.loads(row[1])
-    except json.JSONDecodeError:
-        labels = []
-    if not isinstance(labels, list):
-        labels = []
-    return str(row[0] or ""), [str(item) for item in labels]
+    return {
+        "caption": str(row[0] or ""),
+        "labels": _loads_list(row[1]),
+        "curiosity_types": normalize_slug_list(_loads_list(row[2]), curiosity_slugs()),
+        "scroll_stoppers": normalize_slug_list(_loads_list(row[3]), scroll_stopper_slugs()),
+        "tagged": True,
+    }
 
 
-def set_cached_caption(video_id: str, caption: str, labels: list[str]) -> None:
+def set_cached_caption(video_id: str, description: dict[str, Any]) -> None:
     with _connect() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO captions (video_id, caption, labels) VALUES (?, ?, ?)",
-            (video_id, caption, json.dumps(labels)),
+            """
+            INSERT OR REPLACE INTO captions
+            (video_id, caption, labels, curiosity_types, scroll_stoppers)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                video_id,
+                description.get("caption") or "",
+                json.dumps(description.get("labels") or []),
+                json.dumps(description.get("curiosity_types") or []),
+                json.dumps(description.get("scroll_stoppers") or []),
+            ),
         )
         conn.commit()
 
@@ -103,11 +149,16 @@ def _prompt() -> str:
         "Describe this YouTube thumbnail in one short caption. "
         "Then choose zero or more labels from this fixed list only: "
         + ", ".join(FIXED_LABELS)
-        + '. Reply with JSON only: {"caption":"...","labels":["..."]}'
+        + ".\nChoose zero or more curiosity_types using these slugs only:\n"
+        + curiosity_prompt_lines()
+        + "\nChoose zero or more scroll_stoppers using these slugs only:\n"
+        + scroll_stopper_prompt_lines()
+        + "\nReply with JSON only: "
+        + '{"caption":"...","labels":["..."],"curiosity_types":["..."],"scroll_stoppers":["..."]}'
     )
 
 
-def _parse_caption_payload(content: str) -> tuple[str, list[str]]:
+def _parse_caption_payload(content: str) -> dict[str, Any]:
     text = (content or "").strip()
     if text.startswith("```"):
         text = text.strip("`")
@@ -116,7 +167,12 @@ def _parse_caption_payload(content: str) -> tuple[str, list[str]]:
     try:
         parsed = json.loads(text)
     except json.JSONDecodeError:
-        return text[:240], []
+        return {
+            "caption": text[:240],
+            "labels": [],
+            "curiosity_types": [],
+            "scroll_stoppers": [],
+        }
     caption = str(parsed.get("caption") or "").strip()
     raw_labels = parsed.get("labels") or []
     allowed = {label.lower(): label for label in FIXED_LABELS}
@@ -125,7 +181,12 @@ def _parse_caption_payload(content: str) -> tuple[str, list[str]]:
         key = str(item).strip().lower()
         if key in allowed and allowed[key] not in labels:
             labels.append(allowed[key])
-    return caption, labels
+    return {
+        "caption": caption,
+        "labels": labels,
+        "curiosity_types": normalize_slug_list(parsed.get("curiosity_types"), curiosity_slugs()),
+        "scroll_stoppers": normalize_slug_list(parsed.get("scroll_stoppers"), scroll_stopper_slugs()),
+    }
 
 
 def _extract_text(payload: dict[str, Any]) -> str:
@@ -190,20 +251,25 @@ def _post_gemini(path: Path) -> str:
     raise RuntimeError(last_error)
 
 
-def describe_thumbnail(path: Path, video_id: str | None = None) -> tuple[str, list[str]]:
-    """Return a short caption and labels from the fixed list.
+def describe_thumbnail(path: Path, video_id: str | None = None, force: bool = False) -> dict[str, Any]:
+    """Return caption, labels, curiosity types, and scroll stoppers.
 
-    Captions are cached by video id. If GEMINI_API_KEY is missing, both fields stay empty.
+    Results are cached by video id. If GEMINI_API_KEY is missing, every field stays empty.
     """
-    if video_id:
+    if video_id and not force:
         cached = get_cached_caption(video_id)
         if cached is not None:
-            return cached
+            return {
+                "caption": cached["caption"],
+                "labels": cached["labels"],
+                "curiosity_types": cached["curiosity_types"],
+                "scroll_stoppers": cached["scroll_stoppers"],
+            }
     if not vision_available():
-        return "", []
+        return dict(EMPTY_DESCRIPTION)
 
     content = _post_gemini(path)
-    caption, labels = _parse_caption_payload(content)
+    description = _parse_caption_payload(content)
     if video_id:
-        set_cached_caption(video_id, caption, labels)
-    return caption, labels
+        set_cached_caption(video_id, description)
+    return description

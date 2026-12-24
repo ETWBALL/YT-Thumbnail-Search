@@ -68,9 +68,15 @@ def index_videos(
                 failed += 1
             caption = ""
             labels: list[str] = []
+            curiosity_types: list[str] = []
+            scroll_stoppers: list[str] = []
             if caption_status.get("available"):
                 try:
-                    caption, labels = describe_thumbnail(path, video_id=video["video_id"])
+                    described = describe_thumbnail(path, video_id=video["video_id"])
+                    caption = described.get("caption") or ""
+                    labels = list(described.get("labels") or [])
+                    curiosity_types = list(described.get("curiosity_types") or [])
+                    scroll_stoppers = list(described.get("scroll_stoppers") or [])
                 except Exception:
                     caption_failures += 1
             record = {
@@ -78,6 +84,8 @@ def index_videos(
                 "ocr_text": ocr_text,
                 "caption": caption,
                 "labels": labels,
+                "curiosity_types": curiosity_types,
+                "scroll_stoppers": scroll_stoppers,
                 "outlier_score": outlier_scores.get(video["video_id"]),
                 "embedding": embedding.astype("float32").tolist(),
             }
@@ -137,20 +145,32 @@ def build_index(
     return summary
 
 
-def caption_indexed_thumbnails() -> dict[str, Any]:
+def caption_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
+    """Fill captions, labels, curiosity types, and scroll stoppers on indexed rows.
+
+    Does not rebuild embeddings or OCR. Without GEMINI_API_KEY the tag fields stay empty.
+    """
     from thumbnail_search.caption import describe_thumbnail, vision_status
     from thumbnail_search.download import thumbnail_path
-    from thumbnail_search.store import open_table, rebuild_fts, update_caption
+    from thumbnail_search.store import ensure_search_fields, open_table, rebuild_fts, update_caption
 
     status = vision_status()
+    ensure_search_fields()
     table = open_table()
-    rows = table.search().select(["video_id", "caption"]).limit(table.count_rows()).to_list()
+    rows = (
+        table.search()
+        .select(["video_id", "caption", "curiosity_types", "scroll_stoppers"])
+        .limit(table.count_rows())
+        .to_list()
+    )
     updated = 0
     skipped = 0
     failures = 0
+    tagged = 0
     for row in rows:
         video_id = row["video_id"]
-        if row.get("caption"):
+        already_tagged = bool(row.get("curiosity_types") or row.get("scroll_stoppers"))
+        if row.get("caption") and already_tagged and not force:
             skipped += 1
             continue
         path = thumbnail_path(video_id)
@@ -161,21 +181,35 @@ def caption_indexed_thumbnails() -> dict[str, Any]:
             skipped += 1
             continue
         try:
-            caption, labels = describe_thumbnail(path, video_id=video_id)
+            described = describe_thumbnail(path, video_id=video_id, force=force)
         except Exception:
             failures += 1
             continue
-        update_caption(video_id, caption, labels)
+        update_caption(
+            video_id,
+            described.get("caption") or "",
+            list(described.get("labels") or []),
+            list(described.get("curiosity_types") or []),
+            list(described.get("scroll_stoppers") or []),
+        )
         updated += 1
+        if described.get("curiosity_types") or described.get("scroll_stoppers"):
+            tagged += 1
     if updated:
         rebuild_fts(open_table())
     summary = stats()
     summary.update(
         {
             "captioned_now": updated,
+            "tagged_now": tagged,
             "skipped": skipped,
             "caption_failures": failures,
             "vision": status,
         }
     )
     return summary
+
+
+def tag_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
+    """Re-run Gemma tagging on thumbnails already indexed."""
+    return caption_indexed_thumbnails(force=force)

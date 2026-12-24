@@ -28,6 +28,8 @@ SCHEMA = pa.schema(
         pa.field("caption", pa.string()),
         pa.field("labels", pa.list_(pa.string())),
         pa.field("labels_text", pa.string()),
+        pa.field("curiosity_types", pa.list_(pa.string())),
+        pa.field("scroll_stoppers", pa.list_(pa.string())),
         pa.field("search_text", pa.string()),
         pa.field("outlier_score", pa.float32()),
         pa.field("source", pa.string()),
@@ -51,6 +53,8 @@ PUBLIC_COLUMNS = [
     "caption",
     "labels",
     "labels_text",
+    "curiosity_types",
+    "scroll_stoppers",
     "search_text",
     "outlier_score",
     "source",
@@ -106,9 +110,23 @@ def prepare_record(record: dict[str, Any]) -> dict[str, Any]:
     prepared["caption"] = record.get("caption") or ""
     prepared["labels"] = list(labels)
     prepared["labels_text"] = labels_to_text(labels)
+    prepared["curiosity_types"] = _as_slug_list(record.get("curiosity_types"))
+    prepared["scroll_stoppers"] = _as_slug_list(record.get("scroll_stoppers"))
     prepared["ocr_text"] = record.get("ocr_text") or ""
     prepared["search_text"] = record.get("search_text") or build_search_text(prepared)
     return prepared
+
+
+def _as_slug_list(value: Any) -> list[str]:
+    if not value:
+        return []
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+            value = parsed if isinstance(parsed, list) else [value]
+        except json.JSONDecodeError:
+            value = [part.strip() for part in value.split(",") if part.strip()]
+    return [str(item) for item in value if str(item).strip()]
 
 
 def _records_to_table(records: list[dict[str, Any]]) -> pa.Table:
@@ -143,7 +161,7 @@ def ensure_search_fields(table=None):
     db = connect()
     table = table or db.open_table(TABLE_NAME)
     names = _column_names(table)
-    required = {"caption", "labels", "labels_text", "search_text"}
+    required = {"caption", "labels", "labels_text", "search_text", "curiosity_types", "scroll_stoppers"}
     if required.issubset(names):
         sample = table.search().select(["search_text"]).limit(1).to_list()
         if sample and sample[0].get("search_text"):
@@ -194,6 +212,8 @@ def _normalize_row(row: dict[str, Any]) -> dict[str, Any]:
         item["labels"] = [str(labels)]
     item["caption"] = item.get("caption") or ""
     item["ocr_text"] = item.get("ocr_text") or ""
+    item["curiosity_types"] = _as_slug_list(item.get("curiosity_types"))
+    item["scroll_stoppers"] = _as_slug_list(item.get("scroll_stoppers"))
     return item
 
 
@@ -236,17 +256,29 @@ def fetch_videos(video_ids: list[str]) -> dict[str, dict[str, Any]]:
     return found
 
 
-def update_caption(video_id: str, caption: str, labels: list[str]) -> None:
+def update_caption(
+    video_id: str,
+    caption: str,
+    labels: list[str],
+    curiosity_types: list[str] | None = None,
+    scroll_stoppers: list[str] | None = None,
+) -> None:
     table = open_table()
     row = fetch_video(video_id) or {"video_id": video_id, "caption": caption, "labels": labels}
     row["caption"] = caption
     row["labels"] = labels
+    curiosity = list(curiosity_types or [])
+    stoppers = list(scroll_stoppers or [])
+    row["curiosity_types"] = curiosity
+    row["scroll_stoppers"] = stoppers
     table.update(
         where=f"video_id = '{video_id.replace(chr(39), chr(39)+chr(39))}'",
         values={
             "caption": caption,
             "labels": labels,
             "labels_text": labels_to_text(labels),
+            "curiosity_types": curiosity,
+            "scroll_stoppers": stoppers,
             "search_text": build_search_text(row),
         },
     )
@@ -381,4 +413,18 @@ def stats() -> dict[str, Any]:
     if "caption" in _column_names(table):
         caption_rows = table.search().select(["caption"]).limit(table.count_rows()).to_list()
         captioned = sum(1 for row in caption_rows if row.get("caption"))
-    return {"thumbnails": table.count_rows(), "channels": len(channels), "captioned": captioned}
+    tagged = 0
+    if "curiosity_types" in _column_names(table) or "scroll_stoppers" in _column_names(table):
+        tag_rows = (
+            table.search()
+            .select([name for name in ("curiosity_types", "scroll_stoppers") if name in _column_names(table)])
+            .limit(table.count_rows())
+            .to_list()
+        )
+        tagged = sum(1 for row in tag_rows if row.get("curiosity_types") or row.get("scroll_stoppers"))
+    return {
+        "thumbnails": table.count_rows(),
+        "channels": len(channels),
+        "captioned": captioned,
+        "tagged": tagged,
+    }

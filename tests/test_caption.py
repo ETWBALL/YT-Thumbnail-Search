@@ -10,9 +10,11 @@ def test_missing_gemini_key_leaves_caption_empty(monkeypatch, tmp_path):
     monkeypatch.setattr(caption, "gemini_api_key", lambda: "")
     image = tmp_path / "thumb.jpg"
     image.write_bytes(b"not-a-real-jpeg")
-    text, labels = describe_thumbnail(image, video_id="abc123")
-    assert text == ""
-    assert labels == []
+    described = describe_thumbnail(image, video_id="abc123")
+    assert described["caption"] == ""
+    assert described["labels"] == []
+    assert described["curiosity_types"] == []
+    assert described["scroll_stoppers"] == []
     status = vision_status()
     assert status["available"] is False
     assert "GEMINI_API_KEY" in status["reason"]
@@ -26,14 +28,20 @@ def test_caption_cache_avoids_second_request(monkeypatch, tmp_path):
 
     def fake_post(path: Path) -> str:
         calls["count"] += 1
-        return '{"caption":"A shocked face beside a chart.","labels":["shocked face","chart","not-a-label"]}'
+        return (
+            '{"caption":"A shocked face beside a chart.","labels":["shocked face","chart","not-a-label"],'
+            '"curiosity_types":["story","not-a-type"],"scroll_stoppers":["strong_emotion","face"]}'
+        )
 
     monkeypatch.setattr(caption, "_post_gemini", fake_post)
     image = tmp_path / "thumb.jpg"
     image.write_bytes(b"jpeg")
     first = describe_thumbnail(image, video_id="vid1")
     second = describe_thumbnail(image, video_id="vid1")
-    assert first == ("A shocked face beside a chart.", ["shocked face", "chart"])
+    assert first["caption"] == "A shocked face beside a chart."
+    assert first["labels"] == ["shocked face", "chart"]
+    assert first["curiosity_types"] == ["story"]
+    assert first["scroll_stoppers"] == ["strong_emotion", "face"]
     assert second == first
     assert calls["count"] == 1
 
