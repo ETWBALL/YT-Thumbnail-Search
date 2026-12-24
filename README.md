@@ -6,6 +6,8 @@ This branch (`ui/search-page`) is the frontend only: search page, results grid, 
 
 ## Run locally
 
+To start the API and the search page together, run `bash backend/start.sh`. That one-command start is documented in `backend/README.md`.
+
 No install step. Serve the static files:
 
 ```bash
@@ -45,6 +47,10 @@ The UI talks to search only through `js/api.js`.
 
 `GET /api/similar?video_id=<id>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>`
 
+`GET /api/channel?channel_id=<id>&limit=36&sort=newest|views|outlier&cursor=<opaque>`
+
+`is_short=true|false` can be sent on search, similar, image search, and channel. Leave it out for All.
+
 The first request omits `cursor`. Each later page sends the previous `next_cursor`. If the search expired or the cursor is invalid, the client retries the same GET without `cursor` and with `exclude=<comma-separated video ids>`.
 
 Cursor expiry is `HTTP 410`, or `HTTP 400` with `{ "error": "search_expired" }` or `{ "error": "invalid_cursor" }`.
@@ -60,6 +66,8 @@ Both endpoints return:
       "video_id": "86hXlxEx6Xw",
       "title": "Video title",
       "channel": "Channel name",
+      "channel_id": "UC123",
+      "is_short": false,
       "views": 1234567,
       "ocr_text": "BEFORE AFTER",
       "score": 0.91,
@@ -78,7 +86,9 @@ Both endpoints return:
 
 `match` is the legacy field: `"visual"`, `"text"`, or `"both"`. The UI maps those to Image, OCR text, or both when `match_reasons` is missing. `next_cursor: null` means the last page. A response with only `results` still renders as a single page.
 
-Thumbnails load directly from `https://i.ytimg.com/vi/<video_id>/hqdefault.jpg`. Clicking a thumbnail or title opens `https://www.youtube.com/watch?v=<video_id>` in a new tab.
+Thumbnails load directly from `https://i.ytimg.com/vi/<video_id>/hqdefault.jpg`. Clicking a thumbnail opens a menu with Similar, channel view, and Details. The title still opens `https://www.youtube.com/watch?v=<video_id>` in a new tab.
+
+Recent searches, saved groups, and the technical-details switch are stored in the browser. They are not written to the backend or R2.
 
 ## Unfinished on this branch
 
