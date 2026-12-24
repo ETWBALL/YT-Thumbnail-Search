@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Thumbnail Search</title>
+    <meta
+      name="description"
+      content="Search YouTube thumbnails by what is in the image, including text printed on the thumbnail."
+    />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="alternate icon" href="favicon.ico" />
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="./">
+        <span class="brand-mark" aria-hidden="true"></span>
+        Thumbnail Search
+      </a>
+      <p class="mode-pill" id="mode-pill">Mock results</p>
+    </header>
+
+    <main>
+      <section class="hero">
+        <h1>Search what’s in the thumbnail</h1>
+        <p class="lede">
+          Describe a visual element or the text printed on the image. Results
+          match the picture, the OCR text, or both.
+        </p>
+
+        <form class="search" id="search-form" role="search">
+          <label class="sr-only" for="search-input">Search thumbnails</label>
+          <input
+            id="search-input"
+            name="q"
+            type="search"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="a before and after split, black cat, money falling…"
+            enterkeyhint="search"
+          />
+          <button type="submit">Search</button>
+        </form>
+
+        <div class="chips" id="example-chips" aria-label="Example searches">
+          <button type="button" data-query="before and after split">
+            before and after split
+          </button>
+          <button type="button" data-query="black cat">black cat</button>
+          <button type="button" data-query="money falling from the sky">
+            money falling from the sky
+          </button>
+        </div>
+      </section>
+
+      <section class="results-shell" aria-live="polite">
+        <div class="toolbar" id="toolbar" hidden>
+          <p class="result-meta" id="result-meta"></p>
+          <div class="toolbar-controls">
+            <!-- Reserved for later filters: outlier score, views, subscribers,
+                 publish date, video length, language. -->
+            <div class="filters-slot" id="filters-slot" hidden></div>
+            <label class="sort">
+              Sort
+              <select id="sort-select">
+                <option value="match">Best match</option>
+                <option value="outlier">Outlier score</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="status" id="status" hidden></div>
+        <div class="grid" id="results-grid"></div>
+      </section>
+    </main>
+
+    <dialog class="detail" id="detail-dialog">
+      <form method="dialog" class="detail-card">
+        <button class="detail-close" value="close" aria-label="Close details">
+          Close
+        </button>
+        <img id="detail-image" alt="" />
+        <div class="detail-body">
+          <p class="detail-match" id="detail-match"></p>
+          <h2 id="detail-title"></h2>
+          <p id="detail-channel"></p>
+          <p class="detail-ocr-label">Text on thumbnail</p>
+          <p class="detail-ocr" id="detail-ocr"></p>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>
