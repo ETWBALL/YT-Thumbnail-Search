@@ -10,6 +10,7 @@ from thumbnail_search.config import (
     CHANNELS_PATH,
     DEFAULT_TARGET,
     INDEX_BATCH_SIZE,
+    KEEP_THUMBNAILS,
     MANIFEST_PATH,
     MIN_VIDEOS_PER_CHANNEL,
     ensure_data_dirs,
@@ -20,7 +21,7 @@ from thumbnail_search.download import download_thumbnails
 from thumbnail_search.embed import get_embedder
 from thumbnail_search.ocr import get_ocr
 from thumbnail_search.outlier import compute_outlier_scores
-from thumbnail_search.store import existing_video_ids, stats, write_records
+from thumbnail_search.store import existing_video_ids, finalize_writes, stats, write_records
 
 
 def _write_json(path, payload) -> None:
@@ -95,7 +96,16 @@ def index_videos(
             write_records(batch, overwrite=first_write)
             first_write = False
             indexed += len(batch)
+            if not KEEP_THUMBNAILS:
+                for path in chunk_paths:
+                    try:
+                        path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
             batch = []
+
+    if indexed:
+        finalize_writes(compact=False)
 
     channels = sorted({video["channel_id"] for video in videos})
     _write_json(
@@ -151,8 +161,8 @@ def caption_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
     Does not rebuild embeddings or OCR. Without GEMINI_API_KEY the tag fields stay empty.
     """
     from thumbnail_search.caption import describe_thumbnail, vision_status
-    from thumbnail_search.download import thumbnail_path
-    from thumbnail_search.store import ensure_search_fields, open_table, rebuild_fts, update_caption
+    from thumbnail_search.download import download_thumbnail, thumbnail_path
+    from thumbnail_search.store import ensure_search_fields, finalize_writes, open_table, update_captions
 
     status = vision_status()
     ensure_search_fields()
@@ -167,6 +177,7 @@ def caption_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
     skipped = 0
     failures = 0
     tagged = 0
+    pending_updates = []
     for row in rows:
         video_id = row["video_id"]
         already_tagged = bool(row.get("curiosity_types") or row.get("scroll_stoppers"))
@@ -175,8 +186,11 @@ def caption_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
             continue
         path = thumbnail_path(video_id)
         if not path.exists():
-            failures += 1
-            continue
+            downloaded = download_thumbnail(video_id)
+            if downloaded is None:
+                failures += 1
+                continue
+            path = downloaded
         if not status.get("available"):
             skipped += 1
             continue
@@ -185,18 +199,21 @@ def caption_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
         except Exception:
             failures += 1
             continue
-        update_caption(
-            video_id,
-            described.get("caption") or "",
-            list(described.get("labels") or []),
-            list(described.get("curiosity_types") or []),
-            list(described.get("scroll_stoppers") or []),
+        pending_updates.append(
+            {
+                "video_id": video_id,
+                "caption": described.get("caption") or "",
+                "labels": list(described.get("labels") or []),
+                "curiosity_types": list(described.get("curiosity_types") or []),
+                "scroll_stoppers": list(described.get("scroll_stoppers") or []),
+            }
         )
         updated += 1
         if described.get("curiosity_types") or described.get("scroll_stoppers"):
             tagged += 1
-    if updated:
-        rebuild_fts(open_table())
+    if pending_updates:
+        update_captions(pending_updates)
+        finalize_writes(compact=False)
     summary = stats()
     summary.update(
         {
@@ -224,8 +241,8 @@ def redo_reasoning_captions() -> dict[str, Any]:
         list_reasoning_cache_ids,
         vision_status,
     )
-    from thumbnail_search.download import thumbnail_path
-    from thumbnail_search.store import open_table, rebuild_fts, update_caption
+    from thumbnail_search.download import download_thumbnail, thumbnail_path
+    from thumbnail_search.store import finalize_writes, open_table, update_captions
 
     status = vision_status()
     table = open_table()
@@ -234,32 +251,55 @@ def redo_reasoning_captions() -> dict[str, Any]:
     bad_ids.update(list_reasoning_cache_ids())
     redone = 0
     failures = 0
+    pending_updates = []
     for video_id in sorted(bad_ids):
         delete_cached_caption(video_id)
         if not status.get("available"):
-            update_caption(video_id, "", [], [], [])
+            pending_updates.append(
+                {
+                    "video_id": video_id,
+                    "caption": "",
+                    "labels": [],
+                    "curiosity_types": [],
+                    "scroll_stoppers": [],
+                }
+            )
             failures += 1
             continue
         path = thumbnail_path(video_id)
         if not path.exists():
-            failures += 1
-            continue
+            downloaded = download_thumbnail(video_id)
+            if downloaded is None:
+                failures += 1
+                continue
+            path = downloaded
         try:
             described = describe_thumbnail(path, video_id=video_id, force=True)
         except Exception:
-            update_caption(video_id, "", [], [], [])
+            pending_updates.append(
+                {
+                    "video_id": video_id,
+                    "caption": "",
+                    "labels": [],
+                    "curiosity_types": [],
+                    "scroll_stoppers": [],
+                }
+            )
             failures += 1
             continue
-        update_caption(
-            video_id,
-            described.get("caption") or "",
-            list(described.get("labels") or []),
-            list(described.get("curiosity_types") or []),
-            list(described.get("scroll_stoppers") or []),
+        pending_updates.append(
+            {
+                "video_id": video_id,
+                "caption": described.get("caption") or "",
+                "labels": list(described.get("labels") or []),
+                "curiosity_types": list(described.get("curiosity_types") or []),
+                "scroll_stoppers": list(described.get("scroll_stoppers") or []),
+            }
         )
         redone += 1
-    if bad_ids:
-        rebuild_fts(open_table())
+    if pending_updates:
+        update_captions(pending_updates)
+        finalize_writes(compact=False)
     summary = stats()
     summary.update(
         {

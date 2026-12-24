@@ -42,8 +42,19 @@ def main(argv: list[str] | None = None) -> int:
     rss_parser.add_argument("--interval-hours", type=float, default=6.0)
 
     sub.add_parser("stats", help="Print index stats")
+    recall_parser = sub.add_parser("recall-index", help="Compare indexed vector search with exact search")
+    recall_parser.add_argument("--sample-size", type=int, default=20)
+    recall_parser.add_argument("--k", type=int, default=10)
 
     args = parser.parse_args(argv)
+
+    from thumbnail_search.store import StorageConfigError, validate_storage_config
+
+    try:
+        validate_storage_config()
+    except StorageConfigError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
 
     if args.command == "index":
         from thumbnail_search.pipeline import build_index
@@ -111,6 +122,12 @@ def main(argv: list[str] | None = None) -> int:
         from thumbnail_search.store import stats
 
         print(json.dumps(stats(), indent=2))
+        return 0
+
+    if args.command == "recall-index":
+        from thumbnail_search.store import recall_at_k
+
+        print(json.dumps(recall_at_k(sample_size=args.sample_size, k=args.k), indent=2))
         return 0
 
     parser.error(f"Unknown command {args.command}")

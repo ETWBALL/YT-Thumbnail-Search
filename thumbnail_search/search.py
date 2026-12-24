@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import numpy as np
@@ -116,7 +117,7 @@ def _page_from_session(
         results.append(_public_result(merged))
     next_offset = offset + limit
     next_cursor = encode_cursor(session["search_id"], next_offset) if next_offset < len(ordered_ids) else None
-    return {
+    payload = {
         "search_id": session["search_id"],
         "next_cursor": next_cursor,
         "results": results,
@@ -127,7 +128,10 @@ def _page_from_session(
         "rerank_status": session.get("rerank_status"),
         "count": len(results),
         "total": len(ordered_ids),
+        "query_ms": session.get("query_ms"),
+        "storage_requests": None,
     }
+    return payload
 
 
 def _save_ranked_session(
@@ -172,13 +176,15 @@ def _save_ranked_session(
 
 def _fill_image_scores(query_vector: np.ndarray, image_hits: list[dict[str, Any]], text_hits: list[dict[str, Any]]) -> None:
     known = {row["video_id"]: row for row in image_hits}
+    missing = [hit["video_id"] for hit in text_hits if hit["video_id"] not in known]
+    stored = fetch_videos(missing, include_embedding=True) if missing else {}
     for hit in text_hits:
         if hit["video_id"] in known:
             hit["image_score"] = known[hit["video_id"]].get("image_score", 0.0)
             continue
-        stored = fetch_video(hit["video_id"], include_embedding=True)
-        if stored and stored.get("embedding") is not None:
-            vector = np.asarray(stored["embedding"], dtype=np.float32)
+        row = stored.get(hit["video_id"])
+        if row and row.get("embedding") is not None:
+            vector = np.asarray(row["embedding"], dtype=np.float32)
             hit["image_score"] = float(
                 np.dot(query_vector, vector)
                 / (np.linalg.norm(query_vector) * np.linalg.norm(vector) + 1e-12)
@@ -194,8 +200,8 @@ def rank_text_query(
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     embedder = get_embedder()
     query_vector = embedder.embed_query(query)
-    image_hits = vector_search(query_vector, VECTOR_CANDIDATES)
-    text_hits = text_search(query, TEXT_CANDIDATES)
+    image_hits = vector_search(query_vector, VECTOR_CANDIDATES, filters=filters)
+    text_hits = text_search(query, TEXT_CANDIDATES, filters=filters)
     _fill_image_scores(query_vector, image_hits, text_hits)
     ranked = merge_hybrid_results(query, image_hits, text_hits, SAVED_RESULT_LIMIT)
     ranked = apply_filters(ranked, filters)
@@ -230,6 +236,7 @@ def search_text(
     query = (query or "").strip()
     if not query:
         raise ValueError("Query must not be empty")
+    started = time.perf_counter()
     ranked, rerank_status = rank_text_query(
         query,
         sort=sort,
@@ -245,6 +252,7 @@ def search_text(
         rerank_status=rerank_status,
         exclude=excluded,
     )
+    session["query_ms"] = round((time.perf_counter() - started) * 1000, 3)
     return _page_from_session(session, 0, page_size, set())
 
 
@@ -265,6 +273,7 @@ def search_similar(
         session["search_id"] = search_id
         return _page_from_session(session, offset, page_size, excluded)
 
+    started = time.perf_counter()
     stored = fetch_video(video_id, include_embedding=True)
     if stored is None:
         raise KeyError(video_id)
@@ -272,7 +281,7 @@ def search_similar(
     if embedding is None:
         raise RuntimeError(f"Video {video_id} has no stored embedding")
     query_vector = np.asarray(embedding, dtype=np.float32)
-    hits = vector_search(query_vector, SAVED_RESULT_LIMIT + 1)
+    hits = vector_search(query_vector, SAVED_RESULT_LIMIT + 1, filters=filters)
     ranked = []
     for hit in hits:
         if hit["video_id"] == video_id:
@@ -298,4 +307,5 @@ def search_similar(
         rerank_status=None,
         exclude=excluded,
     )
+    session["query_ms"] = round((time.perf_counter() - started) * 1000, 3)
     return _page_from_session(session, 0, page_size, set())

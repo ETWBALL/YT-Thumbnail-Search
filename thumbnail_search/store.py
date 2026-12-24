@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from typing import Any
 
 import lancedb
@@ -9,7 +10,14 @@ import pyarrow as pa
 
 from thumbnail_search import config
 from thumbnail_search.config import EMBED_DIM, TABLE_NAME, ensure_data_dirs
+from thumbnail_search.filters import filter_clause
 from thumbnail_search.synonyms import expanded_query_string
+
+_DB = None
+_TABLE = None
+_CONNECT_CALLS = 0
+_STATS_CACHE: dict[str, Any] | None = None
+_STATS_VERSION: int | None = None
 
 SCHEMA = pa.schema(
     [
@@ -60,24 +68,143 @@ PUBLIC_COLUMNS = [
     "source",
 ]
 
+REQUIRED_SEARCH_FIELDS = {
+    "caption",
+    "labels",
+    "labels_text",
+    "search_text",
+    "curiosity_types",
+    "scroll_stoppers",
+}
+
+
+class StorageConfigError(RuntimeError):
+    """Raised when R2 is requested but the settings are incomplete or unreachable."""
+
+
+def connect_calls() -> int:
+    return _CONNECT_CALLS
+
+
+def reset_connection() -> None:
+    global _DB, _TABLE, _STATS_CACHE, _STATS_VERSION
+    _DB = None
+    _TABLE = None
+    _STATS_CACHE = None
+    _STATS_VERSION = None
+
+
+def storage_uri() -> str:
+    if config.r2_enabled():
+        return config.THUMBNAIL_LANCEDB_URI
+    return str(config.LANCEDB_DIR)
+
+
+def validate_storage_config() -> None:
+    if not config.r2_enabled():
+        return
+    missing = [
+        name
+        for name, value in (
+            ("R2_ACCOUNT_ID", config.R2_ACCOUNT_ID),
+            ("R2_ACCESS_KEY_ID", config.R2_ACCESS_KEY_ID),
+            ("R2_SECRET_ACCESS_KEY", config.R2_SECRET_ACCESS_KEY),
+        )
+        if not value
+    ]
+    if missing:
+        raise StorageConfigError(
+            "THUMBNAIL_LANCEDB_URI is set, but these R2 settings are missing: "
+            + ", ".join(missing)
+        )
+    if not str(config.THUMBNAIL_LANCEDB_URI).startswith("s3://"):
+        raise StorageConfigError("THUMBNAIL_LANCEDB_URI must start with s3:// when R2 is enabled")
+
+
+def storage_options() -> dict[str, str] | None:
+    if not config.r2_enabled():
+        return None
+    validate_storage_config()
+    endpoint = f"https://{config.R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+    return {
+        "aws_access_key_id": config.R2_ACCESS_KEY_ID,
+        "aws_secret_access_key": config.R2_SECRET_ACCESS_KEY,
+        "aws_endpoint": endpoint,
+        "endpoint": endpoint,
+        "aws_region": config.R2_REGION,
+        "region": config.R2_REGION,
+    }
+
+
+def _safe_storage_error(exc: Exception) -> StorageConfigError:
+    return StorageConfigError(
+        "Could not open the LanceDB index in R2. Check THUMBNAIL_LANCEDB_URI and the R2 settings, "
+        "and confirm the bucket is reachable."
+    )
+
 
 def connect():
+    global _DB, _CONNECT_CALLS
+    if _DB is not None:
+        return _DB
+    validate_storage_config()
     ensure_data_dirs()
-    return lancedb.connect(str(config.LANCEDB_DIR))
+    _CONNECT_CALLS += 1
+    kwargs: dict[str, Any] = {
+        "read_consistency_interval": timedelta(seconds=config.READ_CONSISTENCY_SECONDS),
+    }
+    options = storage_options()
+    if options is not None:
+        kwargs["storage_options"] = options
+    try:
+        db = lancedb.connect(storage_uri(), **kwargs)
+        if config.r2_enabled():
+            db.table_names()
+    except StorageConfigError:
+        _CONNECT_CALLS -= 1
+        raise
+    except Exception as exc:
+        _CONNECT_CALLS -= 1
+        if config.r2_enabled():
+            raise _safe_storage_error(exc) from None
+        raise
+    _DB = db
+    return _DB
 
 
 def table_exists(db=None) -> bool:
     db = db or connect()
-    return TABLE_NAME in db.table_names()
+    names = db.list_tables()
+    if hasattr(names, "tables"):
+        names = names.tables
+    return TABLE_NAME in list(names)
+
+
+def refresh_table():
+    global _TABLE, _STATS_CACHE, _STATS_VERSION
+    db = connect()
+    if not table_exists(db):
+        _TABLE = None
+        raise RuntimeError(
+            f"LanceDB table '{TABLE_NAME}' was not found in {storage_uri()}. Run the indexer first."
+        )
+    _TABLE = db.open_table(TABLE_NAME)
+    _STATS_CACHE = None
+    _STATS_VERSION = None
+    return _TABLE
 
 
 def open_table(db=None):
-    db = db or connect()
-    if not table_exists(db):
-        raise RuntimeError(
-            f"LanceDB table '{TABLE_NAME}' was not found in {config.LANCEDB_DIR}. Run the indexer first."
-        )
-    return db.open_table(TABLE_NAME)
+    global _TABLE
+    if db is not None:
+        if not table_exists(db):
+            raise RuntimeError(
+                f"LanceDB table '{TABLE_NAME}' was not found in {storage_uri()}. Run the indexer first."
+            )
+        return db.open_table(TABLE_NAME)
+    if _TABLE is None:
+        return refresh_table()
+    return _TABLE
 
 
 def labels_to_text(labels: Any) -> str:
@@ -139,7 +266,7 @@ def _records_to_table(records: list[dict[str, Any]]) -> pa.Table:
     return pa.Table.from_arrays(arrays, schema=SCHEMA)
 
 
-def write_records(records: list[dict[str, Any]], overwrite: bool = False):
+def write_records(records: list[dict[str, Any]], overwrite: bool = False, rebuild_indexes: bool = False):
     db = connect()
     payload = _records_to_table(records)
     if overwrite or not table_exists(db):
@@ -147,8 +274,21 @@ def write_records(records: list[dict[str, Any]], overwrite: bool = False):
     else:
         table = db.open_table(TABLE_NAME)
         table.add(payload)
+    if rebuild_indexes:
+        rebuild_fts(table)
+        ensure_vector_index(table)
+    refresh_table()
+    return open_table()
+
+
+def finalize_writes(*, compact: bool = False) -> dict[str, Any]:
+    table = open_table()
     rebuild_fts(table)
-    return table
+    index_status = ensure_vector_index(table)
+    if compact:
+        maintain_table(table)
+    refresh_table()
+    return index_status
 
 
 def _column_names(table) -> set[str]:
@@ -156,13 +296,20 @@ def _column_names(table) -> set[str]:
     return {field.name for field in schema}
 
 
+def schema_ready(table=None) -> bool:
+    table = table or open_table()
+    return REQUIRED_SEARCH_FIELDS.issubset(_column_names(table))
+
+
 def ensure_search_fields(table=None):
-    """Add caption/label/search_text columns by rewriting the table once."""
+    """Add missing search columns by rewriting the table once.
+
+    This is a write-path helper. Search, similar, stats, and health must not call it.
+    """
     db = connect()
     table = table or db.open_table(TABLE_NAME)
     names = _column_names(table)
-    required = {"caption", "labels", "labels_text", "search_text", "curiosity_types", "scroll_stoppers"}
-    if required.issubset(names):
+    if REQUIRED_SEARCH_FIELDS.issubset(names):
         sample = table.search().select(["search_text"]).limit(1).to_list()
         if sample and sample[0].get("search_text"):
             return table
@@ -176,7 +323,8 @@ def ensure_search_fields(table=None):
         rebuilt.append(prepare_record(record))
     new_table = db.create_table(TABLE_NAME, data=_records_to_table(rebuilt), mode="overwrite")
     rebuild_fts(new_table)
-    return new_table
+    refresh_table()
+    return open_table()
 
 
 def rebuild_fts(table) -> None:
@@ -217,25 +365,28 @@ def _normalize_row(row: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
-def fetch_video(video_id: str, include_embedding: bool = False) -> dict[str, Any] | None:
-    table = open_table()
+def _select_columns(table, include_embedding: bool = False) -> list[str]:
     columns = [name for name in PUBLIC_COLUMNS if name in _column_names(table)]
     if include_embedding:
         columns = columns + ["embedding"]
-    safe_id = video_id.replace("'", "''")
-    rows = (
-        table.search()
-        .where(f"video_id = '{safe_id}'", prefilter=True)
-        .select(columns)
-        .limit(1)
-        .to_list()
-    )
-    return _normalize_row(rows[0]) if rows else None
+    return columns
+
+
+def _apply_prefilter(query, filters: dict[str, Any] | None):
+    clause = filter_clause(filters)
+    if clause:
+        return query.where(clause, prefilter=True)
+    return query
+
+
+def fetch_video(video_id: str, include_embedding: bool = False) -> dict[str, Any] | None:
+    found = fetch_videos([video_id], include_embedding=include_embedding)
+    return found.get(video_id)
 
 
 def fetch_channel_videos(channel_id: str) -> list[dict[str, Any]]:
     table = open_table()
-    columns = [name for name in PUBLIC_COLUMNS if name in _column_names(table)]
+    columns = _select_columns(table)
     safe_id = channel_id.replace("'", "''")
     rows = (
         table.search()
@@ -247,12 +398,29 @@ def fetch_channel_videos(channel_id: str) -> list[dict[str, Any]]:
     return [_normalize_row(row) for row in rows]
 
 
-def fetch_videos(video_ids: list[str]) -> dict[str, dict[str, Any]]:
-    found: dict[str, dict[str, Any]] = {}
-    for video_id in video_ids:
-        row = fetch_video(video_id)
-        if row:
-            found[video_id] = row
+def fetch_videos(
+    video_ids: list[str],
+    include_embedding: bool = False,
+) -> dict[str, dict[str, Any]]:
+    if not video_ids:
+        return {}
+    table = open_table()
+    columns = _select_columns(table, include_embedding=include_embedding)
+    safe_ids = [video_id.replace("'", "''") for video_id in video_ids]
+    clause = "video_id IN (" + ", ".join(f"'{video_id}'" for video_id in safe_ids) + ")"
+    rows = (
+        table.search()
+        .where(clause, prefilter=True)
+        .select(columns)
+        .limit(len(safe_ids))
+        .to_list()
+    )
+    found = {}
+    for row in rows:
+        item = _normalize_row(row)
+        if include_embedding:
+            item["embedding"] = row.get("embedding")
+        found[item["video_id"]] = item
     return found
 
 
@@ -263,58 +431,109 @@ def update_caption(
     curiosity_types: list[str] | None = None,
     scroll_stoppers: list[str] | None = None,
 ) -> None:
-    table = open_table()
-    row = fetch_video(video_id) or {"video_id": video_id, "caption": caption, "labels": labels}
-    row["caption"] = caption
-    row["labels"] = labels
-    curiosity = list(curiosity_types or [])
-    stoppers = list(scroll_stoppers or [])
-    row["curiosity_types"] = curiosity
-    row["scroll_stoppers"] = stoppers
-    table.update(
-        where=f"video_id = '{video_id.replace(chr(39), chr(39)+chr(39))}'",
-        values={
-            "caption": caption,
-            "labels": labels,
-            "labels_text": labels_to_text(labels),
-            "curiosity_types": curiosity,
-            "scroll_stoppers": stoppers,
-            "search_text": build_search_text(row),
-        },
+    update_captions(
+        [
+            {
+                "video_id": video_id,
+                "caption": caption,
+                "labels": labels,
+                "curiosity_types": curiosity_types or [],
+                "scroll_stoppers": scroll_stoppers or [],
+            }
+        ]
     )
+
+
+def update_captions(updates: list[dict[str, Any]]) -> None:
+    if not updates:
+        return
+    table = open_table()
+    stored = fetch_videos([item["video_id"] for item in updates])
+    payload = []
+    for item in updates:
+        video_id = item["video_id"]
+        row = dict(stored.get(video_id) or {"video_id": video_id})
+        labels = list(item.get("labels") or [])
+        curiosity = list(item.get("curiosity_types") or [])
+        stoppers = list(item.get("scroll_stoppers") or [])
+        row["caption"] = item.get("caption") or ""
+        row["labels"] = labels
+        payload.append(
+            {
+                "video_id": video_id,
+                "caption": row["caption"],
+                "labels": labels,
+                "labels_text": labels_to_text(labels),
+                "curiosity_types": curiosity,
+                "scroll_stoppers": stoppers,
+                "search_text": build_search_text(row),
+            }
+        )
+    table.merge_insert("video_id").when_matched_update_all().execute(payload)
+    refresh_table()
 
 
 def update_outlier_scores(scores: dict[str, float | None]) -> None:
+    if not scores:
+        return
     table = open_table()
-    for video_id, score in scores.items():
-        table.update(
-            where=f"video_id = '{video_id}'",
-            values={"outlier_score": None if score is None else float(score)},
-        )
+    payload = [
+        {
+            "video_id": video_id,
+            "outlier_score": None if score is None else float(score),
+        }
+        for video_id, score in scores.items()
+    ]
+    table.merge_insert("video_id").when_matched_update_all().execute(payload)
+    refresh_table()
 
 
-def vector_search(query_vector: np.ndarray, limit: int) -> list[dict[str, Any]]:
+def image_score_from_distance(distance: float | None) -> float:
+    if distance is None:
+        return 0.0
+    # LanceDB cosine distance is 1 - cosine similarity.
+    return max(-1.0, min(1.0, 1.0 - float(distance)))
+
+
+def vector_search(
+    query_vector: np.ndarray,
+    limit: int,
+    *,
+    exact: bool = False,
+    filters: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     table = open_table()
-    columns = [name for name in PUBLIC_COLUMNS if name in _column_names(table)]
-    rows = (
+    columns = _select_columns(table)
+    query = (
         table.search(query_vector.tolist(), vector_column_name="embedding")
         .metric("cosine")
-        .select(columns + ["embedding"])
+        .select(columns + ["_distance"])
         .limit(limit)
-        .to_list()
     )
+    query = _apply_prefilter(query, filters)
+    if exact and hasattr(query, "bypass_vector_index"):
+        query = query.bypass_vector_index()
+    elif not exact:
+        if hasattr(query, "nprobes"):
+            query = query.nprobes(config.VECTOR_NPROBES)
+        if hasattr(query, "refine_factor"):
+            query = query.refine_factor(config.VECTOR_REFINE_FACTOR)
+    rows = query.to_list()
     hits = []
     for row in rows:
         item = _normalize_row(row)
-        item["image_score"] = cosine_similarity(query_vector, row.get("embedding"))
-        item.pop("embedding", None)
+        item["image_score"] = image_score_from_distance(row.get("_distance"))
         hits.append(item)
     return hits
 
 
-def text_search(query: str, limit: int) -> list[dict[str, Any]]:
+def text_search(
+    query: str,
+    limit: int,
+    filters: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     table = open_table()
-    columns = [name for name in PUBLIC_COLUMNS if name in _column_names(table)]
+    columns = _select_columns(table)
     field = "search_text" if "search_text" in _column_names(table) else "ocr_text"
     queries = []
     for item in [query, *expanded_query_string(query).split("  ")]:
@@ -332,12 +551,9 @@ def text_search(query: str, limit: int) -> list[dict[str, Any]]:
 
     def _fts(text: str, operator: str) -> list[dict[str, Any]]:
         try:
-            return (
-                table.search(text, query_type="fts", fts_columns=field, operator=operator)
-                .select(columns)
-                .limit(limit)
-                .to_list()
-            )
+            search = table.search(text, query_type="fts", fts_columns=field, operator=operator)
+            search = _apply_prefilter(search, filters)
+            return search.select(columns + ["_score"]).limit(limit).to_list()
         except Exception:
             return []
 
@@ -354,19 +570,24 @@ def text_search(query: str, limit: int) -> list[dict[str, Any]]:
             seen.add(item["video_id"])
             if len(hits) >= limit:
                 return hits[:limit]
-    for text in queries:
-        for extra in substring_text_search(text, limit):
-            if extra["video_id"] not in seen:
-                hits.append(extra)
-                seen.add(extra["video_id"])
-            if len(hits) >= limit:
-                return hits[:limit]
+    if len(hits) < limit:
+        for text in queries:
+            for extra in substring_text_search(text, limit, filters=filters):
+                if extra["video_id"] not in seen:
+                    hits.append(extra)
+                    seen.add(extra["video_id"])
+                if len(hits) >= limit:
+                    return hits[:limit]
     return hits[:limit]
 
 
-def substring_text_search(query: str, limit: int) -> list[dict[str, Any]]:
+def substring_text_search(
+    query: str,
+    limit: int,
+    filters: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     table = open_table()
-    columns = [name for name in PUBLIC_COLUMNS if name in _column_names(table)]
+    columns = _select_columns(table)
     needle = query.replace("'", "''").lower()
     if not needle:
         return []
@@ -378,9 +599,13 @@ def substring_text_search(query: str, limit: int) -> list[dict[str, Any]]:
         clauses.append(f"lower(labels_text) LIKE '%{needle}%'")
     if "search_text" in names:
         clauses.append(f"lower(search_text) LIKE '%{needle}%'")
+    where = " OR ".join(clauses)
+    extra = filter_clause(filters)
+    if extra:
+        where = f"({where}) AND ({extra})"
     rows = (
         table.search()
-        .where(" OR ".join(clauses), prefilter=True)
+        .where(where, prefilter=True)
         .select(columns)
         .limit(limit)
         .to_list()
@@ -403,10 +628,95 @@ def cosine_similarity(query_vector: np.ndarray, embedding: Any) -> float:
     return float(np.dot(query_vector, vector) / denom)
 
 
+def ensure_vector_index(table=None) -> dict[str, Any]:
+    table = table or open_table()
+    rows = table.count_rows()
+    if rows < config.VECTOR_INDEX_MIN_ROWS:
+        return {
+            "built": False,
+            "rows": rows,
+            "threshold": config.VECTOR_INDEX_MIN_ROWS,
+            "reason": "table is below the vector-index row threshold",
+        }
+    num_sub_vectors = 48 if EMBED_DIM % 48 == 0 else 32
+    table.create_index(
+        metric="cosine",
+        vector_column_name="embedding",
+        index_type="IVF_PQ",
+        num_sub_vectors=num_sub_vectors,
+        replace=True,
+    )
+    refresh_table()
+    return {
+        "built": True,
+        "rows": rows,
+        "threshold": config.VECTOR_INDEX_MIN_ROWS,
+        "index_type": "IVF_PQ",
+        "metric": "cosine",
+    }
+
+
+def maintain_table(table=None) -> None:
+    table = table or open_table()
+    retention = timedelta(seconds=max(config.VERSION_RETENTION_SECONDS, config.SEARCH_TTL_SECONDS + 1))
+    if hasattr(table, "optimize"):
+        table.optimize(cleanup_older_than=retention)
+        return
+    if hasattr(table, "compact_files"):
+        table.compact_files()
+    if hasattr(table, "cleanup_old_versions"):
+        table.cleanup_old_versions(older_than=retention)
+
+
+def recall_at_k(sample_size: int = 20, k: int = 10) -> dict[str, Any]:
+    table = open_table()
+    rows = (
+        table.search()
+        .select(["video_id", "embedding"])
+        .limit(min(sample_size, table.count_rows()))
+        .to_list()
+    )
+    recalls = []
+    score_deltas = []
+    for row in rows:
+        vector = np.asarray(row["embedding"], dtype=np.float32)
+        exact_hits = vector_search(vector, k, exact=True)
+        indexed_hits = vector_search(vector, k, exact=False)
+        exact = [hit["video_id"] for hit in exact_hits]
+        indexed = [hit["video_id"] for hit in indexed_hits]
+        if not exact:
+            continue
+        recalls.append(len(set(exact) & set(indexed)) / len(exact))
+        stored = fetch_videos(exact, include_embedding=True)
+        for hit in exact_hits:
+            embedding = (stored.get(hit["video_id"]) or {}).get("embedding")
+            old_score = cosine_similarity(vector, embedding)
+            score_deltas.append(abs(old_score - float(hit.get("image_score") or 0.0)))
+    mean_recall = float(sum(recalls) / len(recalls)) if recalls else 0.0
+    max_score_delta = max(score_deltas) if score_deltas else 0.0
+    indices = []
+    try:
+        indices = [str(item) for item in table.list_indices()]
+    except Exception:
+        indices = []
+    return {
+        "sample_size": len(recalls),
+        "k": k,
+        "mean_recall": round(mean_recall, 4),
+        "max_image_score_delta": round(float(max_score_delta), 6),
+        "index_present": bool(indices),
+        "indices": indices,
+    }
+
+
 def stats() -> dict[str, Any]:
+    global _STATS_CACHE, _STATS_VERSION
     if not table_exists():
         return {"thumbnails": 0, "channels": 0}
     table = open_table()
+    version = int(table.version)
+    if _STATS_CACHE is not None and _STATS_VERSION == version:
+        return dict(_STATS_CACHE)
     rows = table.search().select(["channel_id"]).limit(table.count_rows()).to_list()
     channels = {row["channel_id"] for row in rows}
     captioned = 0
@@ -422,9 +732,13 @@ def stats() -> dict[str, Any]:
             .to_list()
         )
         tagged = sum(1 for row in tag_rows if row.get("curiosity_types") or row.get("scroll_stoppers"))
-    return {
+    payload = {
         "thumbnails": table.count_rows(),
         "channels": len(channels),
         "captioned": captioned,
         "tagged": tagged,
+        "table_version": version,
     }
+    _STATS_CACHE = payload
+    _STATS_VERSION = version
+    return dict(payload)

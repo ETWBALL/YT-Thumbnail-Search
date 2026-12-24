@@ -44,20 +44,33 @@ pip install -r requirements.txt
 
 On a CUDA machine, install the matching GPU wheels for `torch` and `torchvision` instead of the CPU index.
 
-Captioning reads the Gemini key only from the server-side environment variable `GEMINI_API_KEY`. A gitignored local `.env` file is loaded if present:
-
-```bash
-# .env  — do not commit this file
-GEMINI_API_KEY=your-key-here
-```
+Captioning reads the Gemini key only from the server-side environment variable `GEMINI_API_KEY`. A gitignored local `.env` file is loaded if present. Copy `.env.example` and fill in values locally. Do not commit `.env`.
 
 Optional AI rerank can use `THUMBNAIL_RERANK_API_KEY`.
 
-Do not commit LanceDB files, downloaded thumbnails, model weights, search-session caches, caption caches, or secrets. Those paths are gitignored under `data/` and `.env`.
+### LanceDB storage
+
+When `THUMBNAIL_LANCEDB_URI` is empty, the index stays in the local folder `data/lancedb`.
+
+When `THUMBNAIL_LANCEDB_URI` is set, searches and writes use that URI directly. The intended value is `s3://<bucket>/lancedb` on Cloudflare R2. The Mac keeps no copy and no disk cache of the LanceDB files. These settings are read from the environment or the gitignored `.env` only:
+
+- `THUMBNAIL_LANCEDB_URI` — `s3://<bucket>/lancedb`
+- `R2_ACCOUNT_ID` — used to build `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+- `R2_REGION` — `auto`
+
+If `THUMBNAIL_LANCEDB_URI` is set and a key is missing, or R2 cannot be reached, the process fails with a clear error. It does not open the local folder as a fallback. The local folder is used only when `THUMBNAIL_LANCEDB_URI` is absent. In R2 mode the process does not create `data/lancedb`.
+
+The connection and table are opened once and reused. `THUMBNAIL_READ_CONSISTENCY_SECONDS` (default 5) lets later searches see rows added by the daily update. Writes also reopen the table.
+
+Small local files stay on the Mac: search sessions, caption cache, rerank cache, pending uploads, tracked channels, index manifest, and favorites cache.
+
+Do not commit LanceDB files, downloaded thumbnails, model weights, search-session caches, caption caches, or secrets. Those paths are gitignored under `data/` and `.env`. The launchd plist does not contain R2 keys; the daily job reads them from the environment or `.env`.
 
 ## Index a small set
 
-The indexer downloads `ScriptSmith/sponsorblock-youtube-metadata-2024` (`video_metadata`), samples **whole channels** that have at least 10 videos, downloads each thumbnail once, embeds it with SigLIP 2, runs OCR, captions it with Gemma when a key is present, and writes LanceDB.
+The indexer downloads `ScriptSmith/sponsorblock-youtube-metadata-2024` (`video_metadata`), samples **whole channels** that have at least 10 videos, downloads each thumbnail once, embeds it with SigLIP 2, runs OCR, captions it with Gemma when a key is present, and writes LanceDB. After a thumbnail is embedded, OCRed, and indexed, the downloaded JPEG is deleted. Set `THUMBNAIL_KEEP_THUMBNAILS=1` to keep the files.
 
 ```bash
 python -m thumbnail_search index --target 3000
@@ -153,7 +166,7 @@ Response:
 
 `rerank` is optional. When it is off or absent, the API uses the fast combined search. When it is on (`1`, `true`, `yes`, or `on`), the optional AI rerank scores the top candidates and keeps the strong matches before the first page is saved. Scores are cached. If no rerank model or key is available, the API keeps the fast ranking, leaves `rerank_score` null, and reports that it could not call a model.
 
-Optional filters, applied before the first page is saved:
+Optional filters, applied as a LanceDB prefilter before the candidate limit and before the first page is saved:
 
 - `min_outlier`, `max_outlier`
 - `min_views`, `max_views`
@@ -181,7 +194,18 @@ CLI checks:
 python -m thumbnail_search search "black cat" --limit 8
 python -m thumbnail_search similar VIDEO_ID --limit 8
 python -m thumbnail_search stats
+python -m thumbnail_search recall-index
 ```
+
+A vector index on `embedding` uses cosine distance and IVF_PQ when the installed LanceDB supports it. It is built only when the table has at least `THUMBNAIL_VECTOR_INDEX_MIN_ROWS` rows (default 1000). Indexed search uses `THUMBNAIL_VECTOR_NPROBES` (default 16) and `THUMBNAIL_VECTOR_REFINE_FACTOR` (default 2). The daily update rebuilds that index after new rows are written. `recall-index` compares indexed search with exact search and reports recall.
+
+`image_score` is `1 - _distance` from LanceDB cosine search.
+
+Text search uses the full-text index first. The LIKE substring fallback runs only when that index found too few matches for the requested candidate limit, because a LIKE scan can read every row in R2.
+
+Search, similar, stats, and health requests do not rewrite the table. Schema rewrites stay on write commands. Compaction and old-version cleanup run only from the daily update. `THUMBNAIL_VERSION_RETENTION_SECONDS` keeps old versions longer than a saved search can still be reading them; the default is twice `THUMBNAIL_SEARCH_TTL_SECONDS`, and at least 3600 seconds.
+
+Search responses include `query_ms`. LanceDB does not expose an R2 request count, so `storage_requests` is `null`.
 
 ## New uploads
 

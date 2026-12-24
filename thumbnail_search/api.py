@@ -10,7 +10,7 @@ from thumbnail_search.caption import vision_status
 from thumbnail_search.rerank import rerank_status
 from thumbnail_search.search import search_similar, search_text
 from thumbnail_search.sessions import SearchExpired
-from thumbnail_search.store import ensure_search_fields, stats, table_exists
+from thumbnail_search.store import StorageConfigError, schema_ready, stats, table_exists
 
 app = FastAPI(
     title="YouTube Thumbnail Search",
@@ -76,17 +76,35 @@ def _filters_from_query(
 
 
 def _require_index() -> None:
-    if not table_exists():
+    try:
+        ready = table_exists()
+    except StorageConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not ready:
         raise HTTPException(status_code=503, detail="Index is not built yet")
-    ensure_search_fields()
+    if not schema_ready():
+        raise HTTPException(
+            status_code=503,
+            detail="Index schema is missing search fields. Rebuild or migrate the index with a write command.",
+        )
 
 
 @app.get("/health")
 def health() -> dict:
-    ready = table_exists()
+    try:
+        ready = table_exists()
+        index = stats() if ready else {"thumbnails": 0, "channels": 0}
+    except StorageConfigError as exc:
+        return {
+            "ok": False,
+            "index": {"thumbnails": 0, "channels": 0},
+            "error": str(exc),
+            "vision": vision_status(),
+            "rerank": rerank_status(),
+        }
     payload = {
         "ok": ready,
-        "index": stats() if ready else {"thumbnails": 0, "channels": 0},
+        "index": index,
         "vision": vision_status(),
         "rerank": rerank_status(),
     }

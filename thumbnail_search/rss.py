@@ -18,7 +18,7 @@ from thumbnail_search.config import (
 )
 from thumbnail_search.favorites import resolve_favorites
 from thumbnail_search.pipeline import caption_indexed_thumbnails, index_videos
-from thumbnail_search.store import existing_video_ids, fetch_channel_videos, open_table, stats
+from thumbnail_search.store import existing_video_ids, fetch_channel_videos, open_table, stats, table_exists
 from thumbnail_search.updates import (
     favorite_uploads_to_keep,
     load_pending,
@@ -27,6 +27,13 @@ from thumbnail_search.updates import (
     select_settled_outliers,
     thin_curiosity_report,
 )
+
+
+def table_exists_safe() -> bool:
+    try:
+        return table_exists()
+    except Exception:
+        return False
 
 ATOM = "{http://www.w3.org/2005/Atom}"
 YT = "{http://www.youtube.com/xml/schemas/2015}"
@@ -188,6 +195,13 @@ def update_from_rss(channel_ids: list[str] | None = None) -> dict[str, Any]:
         kept_rows = list(fetch_videos([video["video_id"] for video in keep]).values())
     type_report = thin_curiosity_report(kept_rows, key_available=vision_available())
 
+    from thumbnail_search.store import finalize_writes, refresh_table
+
+    maintenance = None
+    if table_exists_safe():
+        maintenance = finalize_writes(compact=True)
+        refresh_table()
+
     summary = stats()
     summary.update(
         {
@@ -204,6 +218,7 @@ def update_from_rss(channel_ids: list[str] | None = None) -> dict[str, Any]:
             "captioning": caption_summary,
             "curiosity_balance": type_report,
             "feed_errors": feed_errors,
+            "maintenance": maintenance,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
     )

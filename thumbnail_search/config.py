@@ -68,6 +68,23 @@ RSS_INTERVAL_HOURS = float(os.environ.get("THUMBNAIL_RSS_INTERVAL_HOURS", "24"))
 OUTLIER_CUTOFF = float(os.environ.get("THUMBNAIL_OUTLIER_CUTOFF", "1.5"))
 VIEW_SETTLE_DAYS = int(os.environ.get("THUMBNAIL_VIEW_SETTLE_DAYS", "3"))
 
+THUMBNAIL_LANCEDB_URI = os.environ.get("THUMBNAIL_LANCEDB_URI", "").strip()
+R2_ACCOUNT_ID = os.environ.get("R2_ACCOUNT_ID", "").strip()
+R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "").strip()
+R2_SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "").strip()
+R2_REGION = os.environ.get("R2_REGION", "auto").strip() or "auto"
+VECTOR_INDEX_MIN_ROWS = int(os.environ.get("THUMBNAIL_VECTOR_INDEX_MIN_ROWS", "1000"))
+VECTOR_NPROBES = int(os.environ.get("THUMBNAIL_VECTOR_NPROBES", "16"))
+VECTOR_REFINE_FACTOR = int(os.environ.get("THUMBNAIL_VECTOR_REFINE_FACTOR", "2"))
+KEEP_THUMBNAILS = os.environ.get("THUMBNAIL_KEEP_THUMBNAILS", "").strip().lower() in {"1", "true", "yes", "on"}
+READ_CONSISTENCY_SECONDS = float(os.environ.get("THUMBNAIL_READ_CONSISTENCY_SECONDS", "5"))
+VERSION_RETENTION_SECONDS = int(
+    os.environ.get(
+        "THUMBNAIL_VERSION_RETENTION_SECONDS",
+        str(max(SEARCH_TTL_SECONDS * 2, 3600)),
+    )
+)
+
 FIXED_LABELS = [
     "before/after split",
     "arrow",
@@ -82,7 +99,12 @@ FIXED_LABELS = [
 ]
 
 
+def r2_enabled() -> bool:
+    return bool(THUMBNAIL_LANCEDB_URI)
+
+
 def ensure_data_dirs() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    LANCEDB_DIR.mkdir(parents=True, exist_ok=True)
     THUMBNAIL_DIR.mkdir(parents=True, exist_ok=True)
+    if not r2_enabled():
+        LANCEDB_DIR.mkdir(parents=True, exist_ok=True)

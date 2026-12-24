@@ -19,6 +19,66 @@ def _as_int(value: Any) -> int | None:
     return None if number is None else int(number)
 
 
+def _sql_quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def filter_clause(filters: dict[str, Any] | None) -> str | None:
+    """Build a LanceDB prefilter that matches apply_filters."""
+    if not filters:
+        return None
+    clauses: list[str] = []
+    min_outlier = _as_float(filters.get("min_outlier"))
+    max_outlier = _as_float(filters.get("max_outlier"))
+    min_views = _as_int(filters.get("min_views"))
+    max_views = _as_int(filters.get("max_views"))
+    min_subscribers = _as_int(filters.get("min_subscribers"))
+    max_subscribers = _as_int(filters.get("max_subscribers"))
+    published_after = str(filters.get("published_after") or "").replace("-", "")
+    published_before = str(filters.get("published_before") or "").replace("-", "")
+    min_duration = _as_int(filters.get("min_duration"))
+    max_duration = _as_int(filters.get("max_duration"))
+    language = str(filters.get("language") or "").strip().lower()
+    curiosity_needed = parse_filter_slugs(
+        filters.get("curiosity_type"), curiosity_slugs(), "curiosity_type"
+    )
+    stopper_needed = parse_filter_slugs(
+        filters.get("scroll_stopper"), scroll_stopper_slugs(), "scroll_stopper"
+    )
+
+    if min_outlier is not None:
+        clauses.append(f"outlier_score >= {min_outlier}")
+    if max_outlier is not None:
+        clauses.append(f"outlier_score <= {max_outlier}")
+    if min_views is not None:
+        clauses.append(f"views >= {min_views}")
+    if max_views is not None:
+        clauses.append(f"views <= {max_views}")
+    if min_subscribers is not None:
+        clauses.append(f"subscriber_count >= {min_subscribers}")
+    if max_subscribers is not None:
+        clauses.append(f"subscriber_count <= {max_subscribers}")
+    if published_after:
+        clauses.append(f"upload_date >= {_sql_quote(published_after)}")
+    if published_before:
+        clauses.append(f"upload_date <= {_sql_quote(published_before)}")
+    if min_duration is not None:
+        clauses.append(f"duration >= {min_duration}")
+    if max_duration is not None:
+        clauses.append(f"duration <= {max_duration}")
+    if language:
+        clauses.append(f"lower(language) LIKE {_sql_quote(language + '%')}")
+    if curiosity_needed:
+        slugs = ", ".join(_sql_quote(slug) for slug in curiosity_needed)
+        clauses.append(f"array_has_any(curiosity_types, [{slugs}])")
+    if stopper_needed:
+        slugs = ", ".join(_sql_quote(slug) for slug in stopper_needed)
+        clauses.append(f"array_has_any(scroll_stoppers, [{slugs}])")
+    if not clauses:
+        return None
+    return " AND ".join(clauses)
+
+
 def apply_filters(rows: list[dict[str, Any]], filters: dict[str, Any] | None) -> list[dict[str, Any]]:
     if not filters:
         return rows
