@@ -94,7 +94,7 @@ python -m thumbnail_search tag
 python -m thumbnail_search tag --force
 ```
 
-`caption` and `tag` both fill captions, labels, `curiosity_types`, and `scroll_stoppers`. They do not rebuild embeddings or OCR. Results are cached by video id so a thumbnail is not captioned twice. Use `--force` after changing `tag_config.py`. Gemma requests can take about 9 to 35 seconds. HTTP 503 and other transient errors are retried with backoff.
+`caption` and `tag` both fill captions, labels, `curiosity_types`, and `scroll_stoppers`. They do not rebuild embeddings or OCR. A tqdm progress bar shows thumbnails done, remaining, and speed. Skipped and failed thumbnails count as done. Results are cached by video id so a thumbnail is not captioned twice. Captions and tags are written to the index in batches of `THUMBNAIL_CAPTION_BATCH_SIZE` (default 8). If the run is interrupted with Ctrl+C, the finished captions still waiting in the current batch are written before the process exits. Use `--force` after changing `tag_config.py`. Gemma requests can take about 9 to 35 seconds. HTTP 503 and other transient errors are retried with backoff.
 
 If a stored caption is model reasoning text, such as one starting with `The user wants`, redo those rows and their cache entries without rebuilding embeddings or OCR:
 

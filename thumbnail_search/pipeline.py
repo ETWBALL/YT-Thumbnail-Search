@@ -7,6 +7,7 @@ from typing import Any
 from tqdm import tqdm
 
 from thumbnail_search.config import (
+    CAPTION_BATCH_SIZE,
     CHANNELS_PATH,
     DEFAULT_TARGET,
     INDEX_BATCH_SIZE,
@@ -177,43 +178,66 @@ def caption_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
     skipped = 0
     failures = 0
     tagged = 0
-    pending_updates = []
-    for row in rows:
-        video_id = row["video_id"]
-        already_tagged = bool(row.get("curiosity_types") or row.get("scroll_stoppers"))
-        if row.get("caption") and already_tagged and not force:
-            skipped += 1
-            continue
-        path = thumbnail_path(video_id)
-        if not path.exists():
-            downloaded = download_thumbnail(video_id)
-            if downloaded is None:
+    wrote_any = False
+    pending_updates: list[dict[str, Any]] = []
+    batch_size = max(1, int(CAPTION_BATCH_SIZE))
+
+    def flush_pending() -> None:
+        nonlocal wrote_any
+        if not pending_updates:
+            return
+        update_captions(list(pending_updates))
+        pending_updates.clear()
+        wrote_any = True
+
+    interrupted = False
+    try:
+        for row in tqdm(rows, desc="Captioning thumbnails", unit="thumbnail"):
+            video_id = row["video_id"]
+            already_tagged = bool(row.get("curiosity_types") or row.get("scroll_stoppers"))
+            if row.get("caption") and already_tagged and not force:
+                skipped += 1
+                continue
+            path = thumbnail_path(video_id)
+            if not path.exists():
+                downloaded = download_thumbnail(video_id)
+                if downloaded is None:
+                    failures += 1
+                    continue
+                path = downloaded
+            if not status.get("available"):
+                skipped += 1
+                continue
+            try:
+                described = describe_thumbnail(path, video_id=video_id, force=force)
+            except Exception:
                 failures += 1
                 continue
-            path = downloaded
-        if not status.get("available"):
-            skipped += 1
-            continue
+            pending_updates.append(
+                {
+                    "video_id": video_id,
+                    "caption": described.get("caption") or "",
+                    "labels": list(described.get("labels") or []),
+                    "curiosity_types": list(described.get("curiosity_types") or []),
+                    "scroll_stoppers": list(described.get("scroll_stoppers") or []),
+                }
+            )
+            updated += 1
+            if described.get("curiosity_types") or described.get("scroll_stoppers"):
+                tagged += 1
+            if len(pending_updates) >= batch_size:
+                flush_pending()
+    except KeyboardInterrupt:
+        interrupted = True
+        raise
+    finally:
         try:
-            described = describe_thumbnail(path, video_id=video_id, force=force)
+            flush_pending()
+            if wrote_any:
+                finalize_writes(compact=False)
         except Exception:
-            failures += 1
-            continue
-        pending_updates.append(
-            {
-                "video_id": video_id,
-                "caption": described.get("caption") or "",
-                "labels": list(described.get("labels") or []),
-                "curiosity_types": list(described.get("curiosity_types") or []),
-                "scroll_stoppers": list(described.get("scroll_stoppers") or []),
-            }
-        )
-        updated += 1
-        if described.get("curiosity_types") or described.get("scroll_stoppers"):
-            tagged += 1
-    if pending_updates:
-        update_captions(pending_updates)
-        finalize_writes(compact=False)
+            if not interrupted:
+                raise
     summary = stats()
     summary.update(
         {
