@@ -309,3 +309,47 @@ def search_similar(
     )
     session["query_ms"] = round((time.perf_counter() - started) * 1000, 3)
     return _page_from_session(session, 0, page_size, set())
+
+
+def search_image(
+    query_vector: np.ndarray,
+    limit: int = DEFAULT_PAGE_SIZE,
+    *,
+    sort: str | None = None,
+    rerank: Any = False,
+    exclude: str | list[str] | None = None,
+    filters: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    page_size = clamp_limit(limit)
+    excluded = parse_exclude(exclude)
+    started = time.perf_counter()
+    hits = vector_search(query_vector, SAVED_RESULT_LIMIT, filters=filters)
+    ranked = []
+    for hit in hits:
+        hit["score"] = hit.get("image_score") or 0.0
+        hit["text_score"] = 0.0
+        hit["match"] = "visual"
+        hit["match_source"] = "image"
+        hit["match_reasons"] = ["image"]
+        hit["matched_terms"] = []
+        hit["rerank_score"] = None
+        hit["exact_text_match"] = False
+        ranked.append(hit)
+    ranked = apply_filters(ranked, filters)
+    rerank_status = None
+    use_rerank = parse_rerank_flag(rerank)
+    if use_rerank:
+        ranked, rerank_status = rerank_results("uploaded image", ranked)
+    ranked = apply_sort(ranked, sort)
+    ranked = diversify_channels(dedupe_videos(ranked))
+    session = _save_ranked_session(
+        ranked[:SAVED_RESULT_LIMIT],
+        query=None,
+        video_id=None,
+        sort=sort,
+        rerank=use_rerank,
+        rerank_status=rerank_status,
+        exclude=excluded,
+    )
+    session["query_ms"] = round((time.perf_counter() - started) * 1000, 3)
+    return _page_from_session(session, 0, page_size, set())

@@ -188,6 +188,26 @@ GET /api/similar?video_id=<id>&limit=36
 GET /api/similar?cursor=<search_id>:<offset>&limit=36
 ```
 
+Upload a thumbnail or screenshot to find visually similar indexed thumbnails:
+
+```http
+POST /api/search-image
+Content-Type: multipart/form-data
+```
+
+Send the file in the form field `image`. These fields can be sent as form fields or query parameters:
+
+- `limit`
+- `sort` — `match` or `outlier`
+- `rerank`
+- `curiosity_type`
+- `scroll_stopper`
+- `exclude` — comma-separated video IDs, used when the UI re-sends the image after an expired cursor
+
+The first response uses the same shape as search: `{ "search_id", "next_cursor", "results" }`. Later pages are fetched with `GET /api/search?cursor=<search_id>:<offset>&limit=36`. An expired cursor returns HTTP 410.
+
+Only JPG, PNG, and WebP are accepted. The type is checked from the file content, not the filename. The size cap is 8 MB. An unsupported or non-image file returns HTTP 415 with `"error": "unsupported_image_type"`. A file over the cap returns HTTP 413 with `"error": "image_too_large"`. The uploaded file is deleted right after embedding, including on errors, and it is never added to the index. Upload search only reads the index.
+
 The UI can lazy-load thumbnail images from YouTube and request the next page before the user reaches the bottom. The backend returns a stable ordered page and the next cursor. Score ties break by video ID, and duplicate videos are removed.
 
 CLI checks:

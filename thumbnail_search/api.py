@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from thumbnail_search.caption import vision_status
 from thumbnail_search.rerank import rerank_status
-from thumbnail_search.search import search_similar, search_text
+from thumbnail_search.search import search_image, search_similar, search_text
 from thumbnail_search.sessions import SearchExpired
 from thumbnail_search.store import StorageConfigError, schema_ready, stats, table_exists
 
@@ -263,3 +264,79 @@ def post_similar(body: SimilarRequest) -> dict:
         cursor=body.cursor,
         exclude=body.exclude,
     )
+
+
+def _upload_error(exc: Exception) -> JSONResponse:
+    from thumbnail_search.upload import UploadError
+
+    if isinstance(exc, UploadError):
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"error": exc.error, "detail": str(exc)},
+        )
+    raise exc
+
+
+def _form_or_query(request: Request, form, name: str, default=None):
+    if name in form and form.get(name) not in (None, ""):
+        return form.get(name)
+    value = request.query_params.get(name)
+    return default if value in (None, "") else value
+
+
+@app.post("/api/search-image")
+async def post_search_image(
+    request: Request,
+    image: UploadFile | None = File(None),
+):
+    from thumbnail_search.config import UPLOAD_MAX_BYTES
+    from thumbnail_search.embed import get_embedder
+    from thumbnail_search.upload import UploadError, delete_upload, save_validated_upload
+
+    _require_index()
+    form = await request.form()
+    limit = int(_form_or_query(request, form, "limit", 36))
+    sort = _form_or_query(request, form, "sort")
+    rerank = _form_or_query(request, form, "rerank")
+    exclude = _form_or_query(request, form, "exclude")
+    curiosity_type = _form_or_query(request, form, "curiosity_type")
+    scroll_stopper = _form_or_query(request, form, "scroll_stopper")
+    filters = _filters_from_query(
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        curiosity_type,
+        scroll_stopper,
+    )
+
+    if image is None:
+        return _upload_error(UploadError("Send a JPG, PNG, or WebP image in the image field."))
+
+    path = None
+    try:
+        data = await image.read(UPLOAD_MAX_BYTES + 1)
+        path = save_validated_upload(data)
+        vector = get_embedder().embed_images([path])[0]
+        return search_image(
+            vector,
+            limit=limit,
+            sort=sort,
+            rerank=rerank,
+            exclude=exclude,
+            filters=filters,
+        )
+    except UploadError as exc:
+        return _upload_error(exc)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        delete_upload(path)
+        await image.close()
