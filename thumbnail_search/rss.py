@@ -127,7 +127,9 @@ def _enrich(video: dict[str, Any], existing_channel: list[dict[str, Any]]) -> di
     return video
 
 
-def update_from_rss(channel_ids: list[str] | None = None) -> dict[str, Any]:
+def update_from_rss(channel_ids: list[str] | None = None, limit: int | None = None) -> dict[str, Any]:
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be at least 1")
     favorites = resolve_favorites()
     favorite_ids = set(favorites.get("channel_ids") or [])
     tracked = list(dict.fromkeys((channel_ids or load_tracked_channels()) + list(favorite_ids)))
@@ -177,6 +179,17 @@ def update_from_rss(channel_ids: list[str] | None = None) -> dict[str, Any]:
     save_pending(waiting)
 
     to_index = favorite_new + keep
+    deferred_by_limit: list[dict[str, Any]] = []
+    if limit is not None and len(to_index) > limit:
+        deferred_by_limit = to_index[limit:]
+        to_index = to_index[:limit]
+        waiting_ids = {video["video_id"] for video in waiting}
+        for video in deferred_by_limit:
+            if video["video_id"] not in waiting_ids:
+                waiting.append(video)
+                waiting_ids.add(video["video_id"])
+        save_pending(waiting)
+
     indexed = {"indexed_now": 0}
     if to_index:
         context: list[dict[str, Any]] = []
@@ -186,7 +199,19 @@ def update_from_rss(channel_ids: list[str] | None = None) -> dict[str, Any]:
 
     caption_summary = None
     if vision_available():
-        caption_summary = caption_indexed_thumbnails()
+        indexed_now = indexed.get("indexed_now", 0)
+        caption_limit = None if limit is None else max(0, limit - indexed_now)
+        if caption_limit is None or caption_limit > 0:
+            caption_summary = caption_indexed_thumbnails(limit=caption_limit)
+        else:
+            caption_summary = {
+                "captioned_now": 0,
+                "tagged_now": 0,
+                "skipped": 0,
+                "caption_failures": 0,
+                "caption_limit": 0,
+                "caption_limit_reached": True,
+            }
 
     kept_rows = []
     if keep:
@@ -219,6 +244,8 @@ def update_from_rss(channel_ids: list[str] | None = None) -> dict[str, Any]:
             "outlier_cutoff": OUTLIER_CUTOFF,
             "view_settle_days": VIEW_SETTLE_DAYS,
             "indexed_now": indexed.get("indexed_now", 0),
+            "deferred_by_limit": len(deferred_by_limit),
+            "run_limit": limit,
             "captioning": caption_summary,
             "curiosity_balance": type_report,
             "feed_errors": feed_errors,
@@ -232,8 +259,8 @@ def update_from_rss(channel_ids: list[str] | None = None) -> dict[str, Any]:
     return summary
 
 
-def run_rss_loop(interval_hours: float = RSS_INTERVAL_HOURS) -> None:
+def run_rss_loop(interval_hours: float = RSS_INTERVAL_HOURS, limit: int | None = None) -> None:
     while True:
-        summary = update_from_rss()
+        summary = update_from_rss(limit=limit)
         print(json.dumps(summary, indent=2))
         time.sleep(max(interval_hours, 0.1) * 3600)

@@ -158,11 +158,15 @@ def build_index(
     return summary
 
 
-def caption_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
+def caption_indexed_thumbnails(force: bool = False, limit: int | None = None) -> dict[str, Any]:
     """Fill captions, labels, curiosity types, and scroll stoppers on indexed rows.
 
     Does not rebuild embeddings or OCR. Without GEMINI_API_KEY the tag fields stay empty.
+    Rows that already have captions and tags are skipped, so a stopped run can resume.
+    `limit` caps how many unfinished rows this call will try.
     """
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be at least 1")
     from thumbnail_search.caption import describe_thumbnail, vision_status
     from thumbnail_search.download import download_thumbnail, thumbnail_path
     from thumbnail_search.store import ensure_search_fields, finalize_writes, open_table, update_captions
@@ -180,6 +184,8 @@ def caption_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
     skipped = 0
     failures = 0
     tagged = 0
+    attempted = 0
+    limit_reached = False
     wrote_any = False
     pending_updates: list[dict[str, Any]] = []
     batch_size = max(1, int(CAPTION_BATCH_SIZE))
@@ -200,6 +206,10 @@ def caption_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
             if row.get("caption") and already_tagged and not force:
                 skipped += 1
                 continue
+            if limit is not None and attempted >= limit:
+                limit_reached = True
+                break
+            attempted += 1
             path = thumbnail_path(video_id)
             if not path.exists():
                 downloaded = download_thumbnail(video_id)
@@ -247,15 +257,17 @@ def caption_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
             "tagged_now": tagged,
             "skipped": skipped,
             "caption_failures": failures,
+            "caption_limit": limit,
+            "caption_limit_reached": limit_reached,
             "vision": status,
         }
     )
     return summary
 
 
-def tag_indexed_thumbnails(force: bool = False) -> dict[str, Any]:
+def tag_indexed_thumbnails(force: bool = False, limit: int | None = None) -> dict[str, Any]:
     """Re-run Gemma tagging on thumbnails already indexed."""
-    return caption_indexed_thumbnails(force=force)
+    return caption_indexed_thumbnails(force=force, limit=limit)
 
 
 def redo_reasoning_captions() -> dict[str, Any]:

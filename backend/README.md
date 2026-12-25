@@ -95,7 +95,7 @@ python -m thumbnail_search tag
 python -m thumbnail_search tag --force
 ```
 
-`caption` and `tag` both fill captions, labels, `curiosity_types`, and `scroll_stoppers`. They do not rebuild embeddings or OCR. A tqdm progress bar shows thumbnails done, remaining, and speed. Skipped and failed thumbnails count as done. Results are cached by video id so a thumbnail is not captioned twice. Captions and tags are written to the index in batches of `THUMBNAIL_CAPTION_BATCH_SIZE` (default 8). If the run is interrupted with Ctrl+C, the finished captions still waiting in the current batch are written before the process exits. Use `--force` after changing `tag_config.py`. Gemma requests can take about 9 to 35 seconds. HTTP 503 and other transient errors are retried with backoff.
+`caption` and `tag` both fill captions, labels, `curiosity_types`, and `scroll_stoppers`. They do not rebuild embeddings or OCR. A tqdm progress bar shows thumbnails done, remaining, and speed. Skipped and failed thumbnails count as done. Results are cached by video id so a thumbnail is not captioned twice. Rows that already have captions and tags are skipped, so a stopped run can resume. `--limit 500` captions at most 500 unfinished thumbnails, then stops. Captions and tags are written to the index in batches of `THUMBNAIL_CAPTION_BATCH_SIZE` (default 8). If the run is interrupted with Ctrl+C, the finished captions still waiting in the current batch are written before the process exits. Use `--force` after changing `tag_config.py`. Gemma requests can take about 9 to 35 seconds. HTTP 503 and other transient errors are retried with backoff.
 
 If a stored caption is model reasoning text, such as one starting with `The user wants`, redo those rows and their cache entries without rebuilding embeddings or OCR:
 
@@ -286,7 +286,7 @@ Defaults, both overridable:
 
 The update output reports favorite resolution, queued videos, kept outliers, and curiosity-type balance. If one curiosity type is missing from the newly kept non-favorite thumbnails, that type is listed as thin. If `GEMINI_API_KEY` is missing, the output says the type balance could not be checked.
 
-When `GEMINI_API_KEY` is available, the update also fills captions and tags for newly indexed thumbnails.
+When `GEMINI_API_KEY` is available, the update also fills captions and tags for newly indexed thumbnails, then captions anything still missing. `--limit 500` indexes at most 500 new thumbnails and uses any leftover budget to caption missing rows. Overflow videos stay in the pending queue. Rows that already have captions are skipped, so a stopped run can resume.
 
 The daily update fills `is_short` for new uploads. A video is a Short only when `https://www.youtube.com/shorts/<video id>` resolves as a Short. Duration is not used, because Shorts can be up to 3 minutes and RSS rows store duration as empty.
 
@@ -312,6 +312,24 @@ bash backend/launchd/uninstall.sh
 ```
 
 The job runs `python -m thumbnail_search update-rss` every day at 09:00. If the Mac is asleep at that time, launchd runs the missed calendar job after the Mac wakes. Logs go to `data/update-rss.log`.
+
+### Daily cloud job on GitHub Actions
+
+`.github/workflows/thumbnail-search-daily.yml` is the cloud job. A run can be started manually with **Run workflow** (`workflow_dispatch`). Each run checks out this repository, reads credentials from GitHub secrets, and runs `python -m thumbnail_search update-rss --limit 500`. That command finds new thumbnails from tracked and favorite channels, indexes them, and captions anything still missing. Writes go to the existing R2 index named by `THUMBNAIL_LANCEDB_URI`. Captioning skips rows that already have captions, so a stopped run can resume on the next start. Each run is capped at 500 thumbnails. The GitHub runner does not keep the local pending-upload file between runs. Uploads still present in a channel RSS feed are rediscovered on the next run.
+
+Add these GitHub repository secrets before the first run. Do not commit the values, and do not print or log them:
+
+- `GEMINI_API_KEY`
+- `R2_ACCOUNT_ID`
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+- `THUMBNAIL_LANCEDB_URI`
+
+The workflow sets `R2_REGION=auto`. It fails if any of the five secrets is missing. Secret values are not echoed.
+
+The daily schedule is present only as a comment and stays off. Leave it off until the captioning run on Eshan's Mac finishes, because only one writer should touch the R2 index at a time. Do not start a manual cloud run while that Mac captioning job is still writing. GitHub scheduled workflows run only from the default branch (`main`), so daily runs start only after a merge Eshan approves, and only after the schedule is enabled.
+
+This job does not create Cloudflare resources. It uses the existing R2 index.
 
 ## Dataset attribution
 

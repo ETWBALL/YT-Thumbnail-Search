@@ -121,3 +121,32 @@ def test_interrupted_caption_run_keeps_completed_batches(caption_store, monkeypa
     assert stored["vid4"]["caption"] == "caption vid4"
     assert stored["vid5"]["caption"] == "caption vid5"
     assert stored["vid6"]["caption"] == ""
+
+
+def test_caption_limit_stops_and_can_resume(caption_store, monkeypatch):
+    def fake_describe(path: Path, video_id: str, force: bool = False):
+        return {
+            "caption": f"caption {video_id}",
+            "labels": ["chart"],
+            "curiosity_types": ["story"],
+            "scroll_stoppers": ["face"],
+        }
+
+    monkeypatch.setattr("thumbnail_search.caption.describe_thumbnail", fake_describe)
+    first = caption_indexed_thumbnails(limit=2)
+    assert first["captioned_now"] == 2
+    assert first["caption_limit"] == 2
+    assert first["caption_limit_reached"] is True
+    stored = fetch_videos(caption_store)
+    captioned = [video_id for video_id, row in stored.items() if row["caption"]]
+    assert len(captioned) == 2
+
+    second = caption_indexed_thumbnails(limit=2)
+    assert second["captioned_now"] == 2
+    stored = fetch_videos(caption_store)
+    captioned = [video_id for video_id, row in stored.items() if row["caption"]]
+    missing = [video_id for video_id, row in stored.items() if not row["caption"]]
+    assert len(captioned) == 4
+    assert len(missing) == 2
+    for video_id in captioned:
+        assert stored[video_id]["caption"] == f"caption {video_id}"

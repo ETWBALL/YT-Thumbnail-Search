@@ -30,9 +30,11 @@ def main(argv: list[str] | None = None) -> int:
 
     caption_parser = sub.add_parser("caption", help="Caption and tag indexed thumbnails with Gemma 4")
     caption_parser.add_argument("--force", action="store_true", help="Ignore the caption cache and retag")
+    caption_parser.add_argument("--limit", type=int, default=None, help="Caption at most this many unfinished thumbnails")
 
     tag_parser = sub.add_parser("tag", help="Re-run curiosity and scroll-stopper tagging on indexed thumbnails")
     tag_parser.add_argument("--force", action="store_true", help="Ignore the caption cache and retag")
+    tag_parser.add_argument("--limit", type=int, default=None, help="Tag at most this many unfinished thumbnails")
 
     sub.add_parser("redo-captions", help="Redo stored captions that are model reasoning text")
     sub.add_parser("resolve-favorites", help="Resolve favorites.txt entries to YouTube channel IDs")
@@ -40,6 +42,12 @@ def main(argv: list[str] | None = None) -> int:
     rss_parser = sub.add_parser("update-rss", help="Index new uploads from tracked channel RSS feeds")
     rss_parser.add_argument("--loop", action="store_true")
     rss_parser.add_argument("--interval-hours", type=float, default=6.0)
+    rss_parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Index and caption at most this many thumbnails this run",
+    )
 
     shorts_parser = sub.add_parser(
         "backfill-shorts",
@@ -94,13 +102,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "caption":
         from thumbnail_search.pipeline import caption_indexed_thumbnails
 
-        print(json.dumps(caption_indexed_thumbnails(force=args.force), indent=2))
+        print(json.dumps(caption_indexed_thumbnails(force=args.force, limit=args.limit), indent=2))
         return 0
 
     if args.command == "tag":
         from thumbnail_search.pipeline import tag_indexed_thumbnails
 
-        print(json.dumps(tag_indexed_thumbnails(force=args.force), indent=2))
+        print(json.dumps(tag_indexed_thumbnails(force=args.force, limit=args.limit), indent=2))
         return 0
 
     if args.command == "redo-captions":
@@ -119,10 +127,10 @@ def main(argv: list[str] | None = None) -> int:
         from thumbnail_search.rss import run_rss_loop, update_from_rss
 
         if args.loop:
-            run_rss_loop(args.interval_hours)
+            run_rss_loop(args.interval_hours, limit=args.limit)
             return 0
         try:
-            print(json.dumps(update_from_rss(), indent=2))
+            print(json.dumps(update_from_rss(limit=args.limit), indent=2))
         except Exception as exc:
             from thumbnail_search.store import StorageConfigError
 
