@@ -1,0 +1,350 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from typing import Any
+
+from tqdm import tqdm
+
+from thumbnail_search.config import (
+    CAPTION_BATCH_SIZE,
+    CHANNELS_PATH,
+    DEFAULT_TARGET,
+    INDEX_BATCH_SIZE,
+    KEEP_THUMBNAILS,
+    MANIFEST_PATH,
+    MIN_VIDEOS_PER_CHANNEL,
+    ensure_data_dirs,
+)
+from thumbnail_search.caption import describe_thumbnail, vision_status
+from thumbnail_search.dataset import load_video_metadata, sample_whole_channels
+from thumbnail_search.download import download_thumbnails
+from thumbnail_search.embed import get_embedder
+from thumbnail_search.ocr import get_ocr
+from thumbnail_search.outlier import compute_outlier_scores
+from thumbnail_search.shorts import fill_is_short_flags
+from thumbnail_search.store import existing_video_ids, finalize_writes, stats, write_records
+
+
+def _write_json(path, payload) -> None:
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+
+
+def index_videos(
+    videos: list[dict[str, Any]],
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    ensure_data_dirs()
+    already = set() if overwrite else existing_video_ids()
+    pending = [video for video in videos if video["video_id"] not in already]
+    fill_is_short_flags(pending)
+    if not pending:
+        summary = stats()
+        summary["indexed_now"] = 0
+        return summary
+
+    outlier_scores = compute_outlier_scores(videos)
+    paths = download_thumbnails([video["video_id"] for video in pending])
+    embedder = get_embedder()
+    ocr = get_ocr()
+    caption_status = vision_status()
+
+    indexed = 0
+    failed = 0
+    caption_failures = 0
+    batch: list[dict[str, Any]] = []
+    first_write = overwrite or not already
+
+    usable = [video for video in pending if video["video_id"] in paths]
+    for start in tqdm(range(0, len(usable), INDEX_BATCH_SIZE), desc="Embedding and OCR"):
+        chunk = usable[start : start + INDEX_BATCH_SIZE]
+        chunk_paths = [paths[video["video_id"]] for video in chunk]
+        try:
+            embeddings = embedder.embed_images(chunk_paths)
+        except Exception as exc:
+            raise RuntimeError(f"Embedding failed: {exc}") from exc
+
+        for video, embedding, path in zip(chunk, embeddings, chunk_paths):
+            try:
+                ocr_text = ocr.read(path)
+            except Exception:
+                ocr_text = ""
+                failed += 1
+            caption = ""
+            labels: list[str] = []
+            curiosity_types: list[str] = []
+            scroll_stoppers: list[str] = []
+            if caption_status.get("available"):
+                try:
+                    described = describe_thumbnail(path, video_id=video["video_id"])
+                    caption = described.get("caption") or ""
+                    labels = list(described.get("labels") or [])
+                    curiosity_types = list(described.get("curiosity_types") or [])
+                    scroll_stoppers = list(described.get("scroll_stoppers") or [])
+                except Exception:
+                    caption_failures += 1
+            record = {
+                **video,
+                "ocr_text": ocr_text,
+                "caption": caption,
+                "labels": labels,
+                "curiosity_types": curiosity_types,
+                "scroll_stoppers": scroll_stoppers,
+                "outlier_score": outlier_scores.get(video["video_id"]),
+                "embedding": embedding.astype("float32").tolist(),
+            }
+            batch.append(record)
+
+        if batch:
+            write_records(batch, overwrite=first_write)
+            first_write = False
+            indexed += len(batch)
+            if not KEEP_THUMBNAILS:
+                for path in chunk_paths:
+                    try:
+                        path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+            batch = []
+
+    if indexed:
+        finalize_writes(compact=False)
+
+    channels = sorted({video["channel_id"] for video in videos})
+    _write_json(
+        CHANNELS_PATH,
+        {
+            "channel_ids": channels,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    summary = stats()
+    summary.update(
+        {
+            "indexed_now": indexed,
+            "download_failures": len(pending) - len(paths),
+            "ocr_failures": failed,
+            "caption_failures": caption_failures,
+            "vision": caption_status,
+            "requested": len(videos),
+        }
+    )
+    _write_json(
+        MANIFEST_PATH,
+        {
+            **summary,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    return summary
+
+
+def build_index(
+    target: int = DEFAULT_TARGET,
+    min_videos_per_channel: int = MIN_VIDEOS_PER_CHANNEL,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    videos = load_video_metadata()
+    sampled = sample_whole_channels(
+        videos,
+        target=target,
+        min_videos_per_channel=min_videos_per_channel,
+    )
+    if not sampled:
+        raise RuntimeError("Channel sampling produced no videos")
+    summary = index_videos(sampled, overwrite=overwrite)
+    summary["sampled_videos"] = len(sampled)
+    summary["sampled_channels"] = len({video["channel_id"] for video in sampled})
+    return summary
+
+
+def caption_indexed_thumbnails(force: bool = False, limit: int | None = None) -> dict[str, Any]:
+    """Fill captions, labels, curiosity types, and scroll stoppers on indexed rows.
+
+    Does not rebuild embeddings or OCR. Without GEMINI_API_KEY the tag fields stay empty.
+    Rows that already have captions and tags are skipped, so a stopped run can resume.
+    `limit` caps how many unfinished rows this call will try.
+    """
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be at least 1")
+    from thumbnail_search.caption import describe_thumbnail, vision_status
+    from thumbnail_search.download import download_thumbnail, thumbnail_path
+    from thumbnail_search.store import ensure_search_fields, finalize_writes, open_table, update_captions
+
+    status = vision_status()
+    ensure_search_fields()
+    table = open_table()
+    rows = (
+        table.search()
+        .select(["video_id", "caption", "curiosity_types", "scroll_stoppers"])
+        .limit(table.count_rows())
+        .to_list()
+    )
+    updated = 0
+    skipped = 0
+    failures = 0
+    tagged = 0
+    attempted = 0
+    limit_reached = False
+    wrote_any = False
+    pending_updates: list[dict[str, Any]] = []
+    batch_size = max(1, int(CAPTION_BATCH_SIZE))
+
+    def flush_pending() -> None:
+        nonlocal wrote_any
+        if not pending_updates:
+            return
+        update_captions(list(pending_updates))
+        pending_updates.clear()
+        wrote_any = True
+
+    interrupted = False
+    try:
+        for row in tqdm(rows, desc="Captioning thumbnails", unit="thumbnail"):
+            video_id = row["video_id"]
+            already_tagged = bool(row.get("curiosity_types") or row.get("scroll_stoppers"))
+            if row.get("caption") and already_tagged and not force:
+                skipped += 1
+                continue
+            if limit is not None and attempted >= limit:
+                limit_reached = True
+                break
+            attempted += 1
+            path = thumbnail_path(video_id)
+            if not path.exists():
+                downloaded = download_thumbnail(video_id)
+                if downloaded is None:
+                    failures += 1
+                    continue
+                path = downloaded
+            if not status.get("available"):
+                skipped += 1
+                continue
+            try:
+                described = describe_thumbnail(path, video_id=video_id, force=force)
+            except Exception:
+                failures += 1
+                continue
+            pending_updates.append(
+                {
+                    "video_id": video_id,
+                    "caption": described.get("caption") or "",
+                    "labels": list(described.get("labels") or []),
+                    "curiosity_types": list(described.get("curiosity_types") or []),
+                    "scroll_stoppers": list(described.get("scroll_stoppers") or []),
+                }
+            )
+            updated += 1
+            if described.get("curiosity_types") or described.get("scroll_stoppers"):
+                tagged += 1
+            if len(pending_updates) >= batch_size:
+                flush_pending()
+    except KeyboardInterrupt:
+        interrupted = True
+        raise
+    finally:
+        try:
+            flush_pending()
+            if wrote_any:
+                finalize_writes(compact=False)
+        except Exception:
+            if not interrupted:
+                raise
+    summary = stats()
+    summary.update(
+        {
+            "captioned_now": updated,
+            "tagged_now": tagged,
+            "skipped": skipped,
+            "caption_failures": failures,
+            "caption_limit": limit,
+            "caption_limit_reached": limit_reached,
+            "vision": status,
+        }
+    )
+    return summary
+
+
+def tag_indexed_thumbnails(force: bool = False, limit: int | None = None) -> dict[str, Any]:
+    """Re-run Gemma tagging on thumbnails already indexed."""
+    return caption_indexed_thumbnails(force=force, limit=limit)
+
+
+def redo_reasoning_captions() -> dict[str, Any]:
+    """Redo stored captions that are model reasoning text, including cache entries."""
+    from thumbnail_search.caption import (
+        delete_cached_caption,
+        describe_thumbnail,
+        is_reasoning_caption,
+        list_reasoning_cache_ids,
+        vision_status,
+    )
+    from thumbnail_search.download import download_thumbnail, thumbnail_path
+    from thumbnail_search.store import finalize_writes, open_table, update_captions
+
+    status = vision_status()
+    table = open_table()
+    rows = table.search().select(["video_id", "caption"]).limit(table.count_rows()).to_list()
+    bad_ids = {row["video_id"] for row in rows if is_reasoning_caption(row.get("caption"))}
+    bad_ids.update(list_reasoning_cache_ids())
+    redone = 0
+    failures = 0
+    pending_updates = []
+    for video_id in sorted(bad_ids):
+        delete_cached_caption(video_id)
+        if not status.get("available"):
+            pending_updates.append(
+                {
+                    "video_id": video_id,
+                    "caption": "",
+                    "labels": [],
+                    "curiosity_types": [],
+                    "scroll_stoppers": [],
+                }
+            )
+            failures += 1
+            continue
+        path = thumbnail_path(video_id)
+        if not path.exists():
+            downloaded = download_thumbnail(video_id)
+            if downloaded is None:
+                failures += 1
+                continue
+            path = downloaded
+        try:
+            described = describe_thumbnail(path, video_id=video_id, force=True)
+        except Exception:
+            pending_updates.append(
+                {
+                    "video_id": video_id,
+                    "caption": "",
+                    "labels": [],
+                    "curiosity_types": [],
+                    "scroll_stoppers": [],
+                }
+            )
+            failures += 1
+            continue
+        pending_updates.append(
+            {
+                "video_id": video_id,
+                "caption": described.get("caption") or "",
+                "labels": list(described.get("labels") or []),
+                "curiosity_types": list(described.get("curiosity_types") or []),
+                "scroll_stoppers": list(described.get("scroll_stoppers") or []),
+            }
+        )
+        redone += 1
+    if pending_updates:
+        update_captions(pending_updates)
+        finalize_writes(compact=False)
+    summary = stats()
+    summary.update(
+        {
+            "reasoning_captions_found": len(bad_ids),
+            "redone": redone,
+            "caption_failures": failures,
+            "vision": status,
+        }
+    )
+    return summary

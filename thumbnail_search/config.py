@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+DATA_DIR = Path(os.environ.get("THUMBNAIL_DATA_DIR", ROOT / "data"))
+LANCEDB_DIR = DATA_DIR / "lancedb"
+THUMBNAIL_DIR = DATA_DIR / "thumbnails"
+MANIFEST_PATH = DATA_DIR / "index_manifest.json"
+CHANNELS_PATH = DATA_DIR / "tracked_channels.json"
+PENDING_PATH = DATA_DIR / "pending_uploads.json"
+SESSION_DB_PATH = DATA_DIR / "search_sessions.sqlite"
+RERANK_CACHE_PATH = DATA_DIR / "rerank_cache.sqlite"
+CAPTION_CACHE_PATH = DATA_DIR / "caption_cache.sqlite"
+
+DATASET_ID = "ScriptSmith/sponsorblock-youtube-metadata-2024"
+DATASET_CONFIG = "video_metadata"
+
+MODEL_NAME = os.environ.get("THUMBNAIL_MODEL", "ViT-B-16-SigLIP2")
+MODEL_PRETRAINED = os.environ.get("THUMBNAIL_PRETRAINED", "webli")
+EMBED_DIM = 768
+
+TABLE_NAME = "thumbnails"
+THUMBNAIL_URL = "https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+
+DEFAULT_TARGET = 3000
+MIN_VIDEOS_PER_CHANNEL = 10
+OUTLIER_WINDOW = 10
+OUTLIER_MIN_OTHERS = 5
+SAMPLE_SEED = 10
+
+DOWNLOAD_WORKERS = 16
+EMBED_BATCH_SIZE = 16
+INDEX_BATCH_SIZE = 32
+CAPTION_BATCH_SIZE = int(os.environ.get("THUMBNAIL_CAPTION_BATCH_SIZE", "8"))
+UPLOAD_MAX_BYTES = int(os.environ.get("THUMBNAIL_UPLOAD_MAX_BYTES", str(8 * 1024 * 1024)))
+
+VECTOR_CANDIDATES = 400
+TEXT_CANDIDATES = 400
+SAVED_RESULT_LIMIT = 800
+DEFAULT_PAGE_SIZE = 36
+MAX_PAGE_SIZE = 48
+SEARCH_TTL_SECONDS = int(os.environ.get("THUMBNAIL_SEARCH_TTL_SECONDS", "1800"))
+RRF_K = 60
+EXACT_TEXT_BOOST = 0.12
+TOKEN_TEXT_BOOST = 0.05
+CHANNEL_ROUND_ROBIN = True
+
+RERANK_CANDIDATES = 80
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+GEMINI_CAPTION_MODEL = "gemma-4-26b-a4b-it"
+GEMINI_TIMEOUT_SECONDS = 90.0
+GEMINI_MAX_RETRIES = 6
+RERANK_API_KEY = (
+    os.environ.get("THUMBNAIL_RERANK_API_KEY")
+    or os.environ.get("THUMBNAIL_VISION_API_KEY")
+    or os.environ.get("OPENAI_API_KEY")
+)
+RERANK_API_BASE = os.environ.get("THUMBNAIL_RERANK_API_BASE", "https://api.openai.com/v1")
+RERANK_MODEL = os.environ.get("THUMBNAIL_RERANK_MODEL", "gpt-4o-mini")
+
+API_HOST = os.environ.get("THUMBNAIL_API_HOST", "0.0.0.0")
+API_PORT = int(os.environ.get("THUMBNAIL_API_PORT", "8000"))
+RSS_INTERVAL_HOURS = float(os.environ.get("THUMBNAIL_RSS_INTERVAL_HOURS", "24"))
+OUTLIER_CUTOFF = float(os.environ.get("THUMBNAIL_OUTLIER_CUTOFF", "1.5"))
+VIEW_SETTLE_DAYS = int(os.environ.get("THUMBNAIL_VIEW_SETTLE_DAYS", "3"))
+
+THUMBNAIL_LANCEDB_URI = os.environ.get("THUMBNAIL_LANCEDB_URI", "").strip()
+R2_ACCOUNT_ID = os.environ.get("R2_ACCOUNT_ID", "").strip()
+R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "").strip()
+R2_SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "").strip()
+R2_REGION = os.environ.get("R2_REGION", "auto").strip() or "auto"
+THUMBNAIL_S3_ENDPOINT = os.environ.get("THUMBNAIL_S3_ENDPOINT", "").strip()
+THUMBNAIL_S3_ALLOW_HTTP = os.environ.get("THUMBNAIL_S3_ALLOW_HTTP", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+VECTOR_INDEX_MIN_ROWS = int(os.environ.get("THUMBNAIL_VECTOR_INDEX_MIN_ROWS", "1000"))
+LIKE_FALLBACK_MIN_HITS = int(os.environ.get("THUMBNAIL_LIKE_FALLBACK_MIN_HITS", "3"))
+RECALL_SEED = int(os.environ.get("THUMBNAIL_RECALL_SEED", "10"))
+VECTOR_NPROBES = int(os.environ.get("THUMBNAIL_VECTOR_NPROBES", "16"))
+VECTOR_REFINE_FACTOR = int(os.environ.get("THUMBNAIL_VECTOR_REFINE_FACTOR", "2"))
+KEEP_THUMBNAILS = os.environ.get("THUMBNAIL_KEEP_THUMBNAILS", "").strip().lower() in {"1", "true", "yes", "on"}
+READ_CONSISTENCY_SECONDS = float(os.environ.get("THUMBNAIL_READ_CONSISTENCY_SECONDS", "5"))
+VERSION_RETENTION_SECONDS = int(
+    os.environ.get(
+        "THUMBNAIL_VERSION_RETENTION_SECONDS",
+        str(max(SEARCH_TTL_SECONDS * 2, 3600)),
+    )
+)
+
+FIXED_LABELS = [
+    "before/after split",
+    "arrow",
+    "shocked face",
+    "money",
+    "chart",
+    "text overlay",
+    "comparison",
+    "close-up face",
+    "animal",
+    "product shot",
+]
+
+
+def r2_enabled() -> bool:
+    return bool(THUMBNAIL_LANCEDB_URI)
+
+
+def ensure_data_dirs() -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    THUMBNAIL_DIR.mkdir(parents=True, exist_ok=True)
+    if not r2_enabled():
+        LANCEDB_DIR.mkdir(parents=True, exist_ok=True)

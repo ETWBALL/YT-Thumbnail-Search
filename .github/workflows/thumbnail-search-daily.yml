@@ -1,0 +1,71 @@
+name: Thumbnail search daily update
+
+on:
+  workflow_dispatch:
+  # Daily schedule stays off until the captioning run on Eshan's Mac finishes.
+  # Only one writer should touch the R2 index at a time.
+  # Scheduled workflows run only from main, so daily runs start only after a merge Eshan approves.
+  # schedule:
+  #   - cron: "0 14 * * *"
+
+concurrency:
+  group: thumbnail-r2-index-writer
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      THUMBNAIL_LANCEDB_URI: ${{ secrets.THUMBNAIL_LANCEDB_URI }}
+      R2_REGION: auto
+    steps:
+      - name: Check required secrets
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+
+          names = [
+              "GEMINI_API_KEY",
+              "R2_ACCOUNT_ID",
+              "R2_ACCESS_KEY_ID",
+              "R2_SECRET_ACCESS_KEY",
+              "THUMBNAIL_LANCEDB_URI",
+          ]
+          missing = [name for name in names if not os.environ.get(name)]
+          if missing:
+              print("Missing GitHub secrets: " + ", ".join(missing))
+              sys.exit(1)
+          PY
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Cache model weights
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/torch
+          key: thumbnail-search-models-${{ runner.os }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -U pip
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
+      - name: Find, index, and caption up to 500 thumbnails
+        run: python -m thumbnail_search update-rss --limit 500
