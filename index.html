@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Thumbnail Search</title>
+    <meta
+      name="description"
+      content="Search YouTube thumbnails by what is in the image, including text printed on the thumbnail."
+    />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="alternate icon" href="favicon.ico" />
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="./">
+        <span class="brand-mark" aria-hidden="true"></span>
+        Thumbnail Search
+      </a>
+      <div class="topbar-actions">
+        <button type="button" id="saved-toggle">Saved</button>
+        <p class="mode-pill" id="mode-pill">Mock results</p>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <h1>Search what’s in the thumbnail</h1>
+        <p class="lede">
+          Describe a visual element or the text printed on the image. Results
+          match the picture, the OCR text, or both.
+        </p>
+
+        <form class="search" id="search-form" role="search">
+          <label class="sr-only" for="search-input">Search thumbnails</label>
+          <input
+            id="search-input"
+            name="q"
+            type="search"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="a before and after split, black cat, money falling…"
+            enterkeyhint="search"
+          />
+          <div class="search-actions">
+            <label class="upload-button">
+              Upload image
+              <input
+                id="image-input"
+                class="file-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+              />
+            </label>
+            <button type="submit">Search</button>
+          </div>
+        </form>
+        <div class="recent-panel" id="recent-panel" hidden>
+          <div class="recent-head">
+            <p>Recent searches</p>
+            <button type="button" id="recent-clear">Clear</button>
+          </div>
+          <ul id="recent-list"></ul>
+        </div>
+        <p class="upload-hint">JPG, PNG, or WebP up to 8 MB. You can also drop or paste an image.</p>
+        <p class="upload-error" id="upload-error" role="alert" hidden></p>
+        <div class="upload-preview" id="upload-preview" hidden>
+          <img id="upload-preview-image" alt="Uploaded thumbnail preview" />
+          <div class="upload-preview-copy">
+            <p class="upload-preview-label">Searching with this image</p>
+            <p id="upload-preview-name"></p>
+            <button type="button" id="upload-clear">Remove image</button>
+          </div>
+        </div>
+        <div class="drop-overlay" id="drop-overlay" hidden>Drop a JPG, PNG, or WebP image to search</div>
+
+        <div class="chips" id="example-chips" aria-label="Example searches">
+          <button type="button" data-query="before and after split">
+            before and after split
+          </button>
+          <button type="button" data-query="black cat">black cat</button>
+          <button type="button" data-query="money falling from the sky">
+            money falling from the sky
+          </button>
+        </div>
+      </section>
+
+      <section class="saved-shell" id="saved-shell" hidden>
+        <div class="saved-head">
+          <h2 id="saved-title">Saved groups</h2>
+          <button type="button" id="saved-back" hidden>Back to groups</button>
+        </div>
+        <p class="saved-note" id="saved-note">Saved thumbnails stay in this browser.</p>
+        <div class="saved-groups" id="saved-groups"></div>
+        <div class="grid" id="saved-grid" hidden></div>
+      </section>
+
+      <section class="results-shell" id="results-shell" aria-live="polite">
+        <div class="toolbar" id="toolbar" hidden>
+          <div>
+            <p class="result-meta" id="result-meta"></p>
+            <p class="channel-note" id="channel-note" hidden>
+              Showing only this channel’s thumbnails that are in the index.
+            </p>
+          </div>
+          <div class="toolbar-controls">
+            <!-- Later filters can still land here: outlier score, views,
+                 subscribers, publish date, video length, language. -->
+            <div class="filters-slot" id="filters-slot">
+              <button
+                type="button"
+                id="filters-toggle"
+                aria-expanded="false"
+                aria-controls="filters-panel"
+              >
+                <span>Filters</span>
+                <span class="filter-count" id="filter-count" hidden>0</span>
+              </button>
+              <button type="button" id="clear-filters" hidden>Clear filters</button>
+            </div>
+            <label class="sort">
+              Sort
+              <select id="sort-select">
+                <option value="match">Best match</option>
+                <option value="outlier">Outlier score</option>
+              </select>
+            </label>
+            <label class="rerank">
+              <input type="checkbox" id="rerank-toggle" />
+              AI rerank
+            </label>
+          </div>
+        </div>
+        <p class="rerank-note" id="rerank-note" hidden>
+          AI rerank can be slower.
+        </p>
+        <div class="filters-panel" id="filters-panel" hidden></div>
+
+        <div class="status" id="status" hidden></div>
+        <div class="grid" id="results-grid"></div>
+        <div id="scroll-sentinel" class="scroll-sentinel" aria-hidden="true"></div>
+        <div class="pager" id="pager" hidden>
+          <p class="page-status" id="page-status" hidden>Loading more thumbnails…</p>
+          <button type="button" id="load-more">Load more</button>
+          <button type="button" id="retry-page" hidden>Retry</button>
+          <p class="end-note" id="end-note" hidden>End of results</p>
+        </div>
+      </section>
+    </main>
+
+    <div class="thumb-menu" id="thumb-menu" hidden role="menu">
+      <button type="button" data-action="similar" role="menuitem">View similar thumbnails</button>
+      <button type="button" data-action="channel" role="menuitem">View all thumbnails from this channel</button>
+      <button type="button" data-action="details" role="menuitem">Details</button>
+      <a id="thumb-menu-watch" href="#" target="_blank" rel="noopener noreferrer" role="menuitem">Open on YouTube</a>
+    </div>
+
+    <dialog class="save-dialog" id="save-dialog">
+      <form method="dialog" class="save-card" id="save-form">
+        <h2>Save thumbnail</h2>
+        <p id="save-title"></p>
+        <div id="save-groups"></div>
+        <label>
+          New group
+          <input id="save-new-group" type="text" maxlength="60" placeholder="Group name" />
+        </label>
+        <div class="save-actions">
+          <button type="submit" value="cancel">Cancel</button>
+          <button type="submit" value="save" id="save-confirm">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="detail" id="detail-dialog">
+      <form method="dialog" class="detail-card">
+        <button class="detail-close" value="close" aria-label="Close details">
+          Close
+        </button>
+        <img id="detail-image" alt="" />
+        <div class="detail-body">
+          <h2 id="detail-title"></h2>
+          <p id="detail-channel"></p>
+          <p id="detail-views"></p>
+          <label class="detail-switch">
+            <input type="checkbox" id="detail-tech-toggle" />
+            Show technical details
+          </label>
+          <div id="detail-technical" hidden>
+            <p class="detail-match" id="detail-match"></p>
+            <p class="detail-ocr-label ocr">Text on thumbnail</p>
+            <p class="detail-ocr ocr" id="detail-ocr"></p>
+            <div id="detail-caption-wrap" hidden>
+              <p class="detail-ocr-label caption">Caption</p>
+              <p class="detail-ocr caption" id="detail-caption"></p>
+            </div>
+            <div id="detail-labels-wrap" hidden>
+              <p class="detail-ocr-label labels">Labels</p>
+              <p class="detail-ocr labels" id="detail-labels"></p>
+            </div>
+            <div id="detail-curiosity-wrap" hidden>
+              <p class="detail-ocr-label curiosity">Thumbnail type</p>
+              <div class="detail-tags" id="detail-curiosity"></div>
+            </div>
+            <div id="detail-stoppers-wrap" hidden>
+              <p class="detail-ocr-label stoppers">Scroll stoppers</p>
+              <div class="detail-tags" id="detail-stoppers"></div>
+            </div>
+            <div id="detail-outlier-wrap" hidden>
+              <p class="detail-ocr-label">Outlier score</p>
+              <p class="detail-ocr" id="detail-outlier"></p>
+            </div>
+            <div id="detail-rerank-wrap" hidden>
+              <p class="detail-ocr-label">AI rerank</p>
+              <p class="detail-ocr" id="detail-rerank"></p>
+            </div>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>
