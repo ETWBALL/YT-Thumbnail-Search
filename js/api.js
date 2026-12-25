@@ -126,6 +126,7 @@ function normalizeResult(raw) {
     channel: raw.channel ? String(raw.channel) : "Unknown channel",
     channel_id: raw.channel_id ? String(raw.channel_id) : "",
     views: Number.isFinite(Number(raw.views)) ? Number(raw.views) : null,
+    upload_date: raw.upload_date ? String(raw.upload_date) : "",
     is_short: raw.is_short === true ? true : raw.is_short === false ? false : null,
     ocr_text: raw.ocr_text ? String(raw.ocr_text) : "",
     score: Number.isFinite(Number(raw.score)) ? Number(raw.score) : null,

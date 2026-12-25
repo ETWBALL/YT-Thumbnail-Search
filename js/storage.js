@@ -79,6 +79,7 @@ export function loadSaved() {
     groups: groups.map((group) => ({
       id: String(group.id),
       name: String(group.name || "Untitled group"),
+      updatedAt: Number(group.updatedAt) || 0,
       items: Array.isArray(group.items) ? group.items : [],
     })),
   };
@@ -94,6 +95,7 @@ export function createGroup(name) {
   const group = {
     id: `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     name: String(name || "").trim() || "Untitled group",
+    updatedAt: Date.now(),
     items: [],
   };
   saved.groups.unshift(group);
@@ -103,7 +105,10 @@ export function createGroup(name) {
 export function renameGroup(groupId, name) {
   const saved = loadSaved();
   const group = saved.groups.find((item) => item.id === groupId);
-  if (group) group.name = String(name || "").trim() || group.name;
+  if (group) {
+    group.name = String(name || "").trim() || group.name;
+    group.updatedAt = Date.now();
+  }
   return writeSaved(saved);
 }
 
@@ -119,6 +124,7 @@ export function saveThumbnailToGroup(groupId, result) {
   if (!group || !result?.video_id) return saved;
   if (!group.items.some((item) => item.video_id === result.video_id)) {
     group.items.unshift(snapshotResult(result));
+    group.updatedAt = Date.now();
   }
   return writeSaved(saved);
 }
@@ -126,7 +132,10 @@ export function saveThumbnailToGroup(groupId, result) {
 export function removeThumbnailFromGroup(groupId, videoId) {
   const saved = loadSaved();
   const group = saved.groups.find((item) => item.id === groupId);
-  if (group) group.items = group.items.filter((item) => item.video_id !== videoId);
+  if (group) {
+    group.items = group.items.filter((item) => item.video_id !== videoId);
+    group.updatedAt = Date.now();
+  }
   return writeSaved(saved);
 }
 
@@ -143,6 +152,7 @@ export function snapshotResult(result) {
     channel: result.channel || "Unknown channel",
     channel_id: result.channel_id || "",
     views: result.views ?? null,
+    upload_date: result.upload_date || "",
     ocr_text: result.ocr_text || "",
     outlier_score: result.outlier_score ?? null,
     caption: result.caption || "",
