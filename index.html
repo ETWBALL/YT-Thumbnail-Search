@@ -1,69 +1,77 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="scroll-smooth">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Thumbnail Search</title>
+    <title>THUMBSTATS | YouTube Thumbnail Inspiration</title>
     <meta
       name="description"
       content="Search YouTube thumbnails by what is in the image, including text printed on the thumbnail."
     />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="alternate icon" href="favicon.ico" />
+    <link rel="preconnect" href="https://api.fontshare.com" />
+    <link
+      rel="stylesheet"
+      href="https://api.fontshare.com/v2/css?f[]=clash-grotesk@700,600,400&f[]=satoshi@700,500,400&display=swap"
+    />
+    <script src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
     <link rel="stylesheet" href="css/styles.css" />
   </head>
   <body>
-    <header class="topbar">
-      <a class="brand" href="./">
-        <span class="brand-mark" aria-hidden="true"></span>
-        Thumbnail Search
-      </a>
-      <div class="topbar-actions">
-        <button type="button" id="saved-toggle">Saved</button>
-        <p class="mode-pill" id="mode-pill">Mock results</p>
-      </div>
-    </header>
+    <div class="page">
+      <header class="glass-nav">
+        <div class="nav-inner">
+          <a class="logo clash" href="./" id="nav-logo">THUMBSTATS<span>.</span></a>
 
-    <main>
-      <section class="hero">
-        <h1>Search what’s in the thumbnail</h1>
-        <p class="lede">
-          Describe a visual element or the text printed on the image. Results
-          match the picture, the OCR text, or both.
-        </p>
+          <form class="search-wrap" id="search-form" role="search">
+            <iconify-icon icon="lucide:search" class="search-icon"></iconify-icon>
+            <label class="sr-only" for="search-input">Search thumbnails</label>
+            <input
+              id="search-input"
+              name="q"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Search thumbnails, creators, or niches..."
+              enterkeyhint="search"
+            />
+            <div class="search-tools">
+              <label class="upload-icon" title="Upload image">
+                <iconify-icon icon="lucide:image-plus"></iconify-icon>
+                <span class="sr-only">Upload image</span>
+                <input
+                  id="image-input"
+                  class="file-input"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                />
+              </label>
+              <kbd>⌘</kbd>
+              <kbd>K</kbd>
+            </div>
+            <div class="recent-panel" id="recent-panel" hidden>
+              <div class="recent-head">
+                <p>Recent searches</p>
+                <button type="button" id="recent-clear">Clear</button>
+              </div>
+              <ul id="recent-list"></ul>
+            </div>
+          </form>
 
-        <form class="search" id="search-form" role="search">
-          <label class="sr-only" for="search-input">Search thumbnails</label>
-          <input
-            id="search-input"
-            name="q"
-            type="search"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="a before and after split, black cat, money falling…"
-            enterkeyhint="search"
-          />
-          <div class="search-actions">
-            <label class="upload-button">
-              Upload image
-              <input
-                id="image-input"
-                class="file-input"
-                type="file"
-                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-              />
-            </label>
-            <button type="submit">Search</button>
-          </div>
-        </form>
-        <div class="recent-panel" id="recent-panel" hidden>
-          <div class="recent-head">
-            <p>Recent searches</p>
-            <button type="button" id="recent-clear">Clear</button>
-          </div>
-          <ul id="recent-list"></ul>
+          <nav class="nav-right">
+            <div class="nav-links">
+              <button type="button" id="nav-browse" class="nav-link is-active">Browse</button>
+              <button type="button" class="nav-link is-inert" aria-disabled="true">Trending</button>
+              <button type="button" class="nav-link is-inert" aria-disabled="true">Creators</button>
+              <button type="button" class="nav-link is-inert" aria-disabled="true">Analytics</button>
+              <button type="button" id="saved-toggle" class="nav-link">Collections</button>
+            </div>
+          </nav>
         </div>
-        <p class="upload-hint">JPG, PNG, or WebP up to 8 MB. You can also drop or paste an image.</p>
+      </header>
+
+      <div class="upload-strip" id="upload-strip">
         <p class="upload-error" id="upload-error" role="alert" hidden></p>
         <div class="upload-preview" id="upload-preview" hidden>
           <img id="upload-preview-image" alt="Uploaded thumbnail preview" />
@@ -73,68 +81,52 @@
             <button type="button" id="upload-clear">Remove image</button>
           </div>
         </div>
-        <div class="drop-overlay" id="drop-overlay" hidden>Drop a JPG, PNG, or WebP image to search</div>
+      </div>
+      <div class="drop-overlay" id="drop-overlay" hidden>Drop a JPG, PNG, or WebP image to search</div>
 
+      <main class="main" id="results-shell">
         <div class="chips" id="example-chips" aria-label="Example searches">
-          <button type="button" data-query="before and after split">
-            before and after split
-          </button>
+          <button type="button" data-query="before and after split">before and after split</button>
           <button type="button" data-query="black cat">black cat</button>
-          <button type="button" data-query="money falling from the sky">
-            money falling from the sky
-          </button>
+          <button type="button" data-query="money falling from the sky">money falling from the sky</button>
         </div>
-      </section>
 
-      <section class="saved-shell" id="saved-shell" hidden>
-        <div class="saved-head">
-          <h2 id="saved-title">Saved groups</h2>
-          <button type="button" id="saved-back" hidden>Back to groups</button>
+        <div class="browse-bar">
+          <div class="type-pills" id="type-pills">
+            <button type="button" class="type-pill" data-short="">All</button>
+            <button type="button" class="type-pill" data-short="false">Long-form</button>
+            <button type="button" class="type-pill" data-short="true">Shorts</button>
+          </div>
+          <label class="sort">
+            <span>Sort by:</span>
+            <select id="sort-select">
+              <option value="match">Best match</option>
+              <option value="outlier">Outlier score</option>
+            </select>
+          </label>
         </div>
-        <p class="saved-note" id="saved-note">Saved thumbnails stay in this browser.</p>
-        <div class="saved-groups" id="saved-groups"></div>
-        <div class="grid" id="saved-grid" hidden></div>
-      </section>
 
-      <section class="results-shell" id="results-shell" aria-live="polite">
-        <div class="toolbar" id="toolbar" hidden>
-          <div>
+        <div class="browse-bar browse-tools-bar" id="toolbar" hidden>
+          <div class="browse-tools">
+            <p class="mode-pill" id="mode-pill">Mock results</p>
             <p class="result-meta" id="result-meta"></p>
             <p class="channel-note" id="channel-note" hidden>
               Showing only this channel’s thumbnails that are in the index.
             </p>
-          </div>
-          <div class="toolbar-controls">
-            <!-- Later filters can still land here: outlier score, views,
-                 subscribers, publish date, video length, language. -->
             <div class="filters-slot" id="filters-slot">
-              <button
-                type="button"
-                id="filters-toggle"
-                aria-expanded="false"
-                aria-controls="filters-panel"
-              >
+              <button type="button" id="filters-toggle" aria-expanded="false" aria-controls="filters-panel">
                 <span>Filters</span>
                 <span class="filter-count" id="filter-count" hidden>0</span>
               </button>
               <button type="button" id="clear-filters" hidden>Clear filters</button>
             </div>
-            <label class="sort">
-              Sort
-              <select id="sort-select">
-                <option value="match">Best match</option>
-                <option value="outlier">Outlier score</option>
-              </select>
-            </label>
             <label class="rerank">
               <input type="checkbox" id="rerank-toggle" />
               AI rerank
             </label>
           </div>
         </div>
-        <p class="rerank-note" id="rerank-note" hidden>
-          AI rerank can be slower.
-        </p>
+        <p class="rerank-note" id="rerank-note" hidden>AI rerank can be slower.</p>
         <div class="filters-panel" id="filters-panel" hidden></div>
 
         <div class="status" id="status" hidden></div>
@@ -145,14 +137,163 @@
           <button type="button" id="load-more">Load more</button>
           <button type="button" id="retry-page" hidden>Retry</button>
           <p class="end-note" id="end-note" hidden>End of results</p>
+          <p class="result-count" id="result-count"></p>
         </div>
-      </section>
-    </main>
+      </main>
+
+      <main class="main saved-shell" id="saved-shell" hidden>
+        <div class="saved-hero">
+          <div>
+            <h1 class="clash" id="saved-title">Saved Collections</h1>
+            <p class="saved-lede">Organize your favorite thumbnails to improve your content strategy.</p>
+            <p class="saved-note" id="saved-note">Saved thumbnails stay in this browser.</p>
+          </div>
+          <div class="saved-hero-actions">
+            <button type="button" id="saved-back" hidden>Back to collections</button>
+            <label class="collection-filter">
+              <iconify-icon icon="lucide:search"></iconify-icon>
+              <input id="collection-filter" type="search" placeholder="Filter collections..." />
+            </label>
+            <button type="button" id="create-collection" class="btn-white">
+              <iconify-icon icon="lucide:plus"></iconify-icon>
+              Create Collection
+            </button>
+          </div>
+        </div>
+        <div class="saved-tabs">
+          <button type="button" class="saved-tab is-active">All Collections</button>
+          <label class="sort">
+            <span>Sort by:</span>
+            <span class="sort-static">Recently Updated</span>
+          </label>
+        </div>
+        <div class="collection-grid" id="saved-groups"></div>
+        <div class="grid" id="saved-grid" hidden></div>
+      </main>
+
+      <main class="main detail-shell" id="detail-shell" hidden>
+        <button type="button" class="detail-back" id="detail-back">Back to results</button>
+        <div class="detail-layout">
+          <div class="detail-main">
+            <div class="detail-kicker">
+              <span class="detail-type" id="detail-type" hidden></span>
+              <span class="detail-date" id="detail-date" hidden></span>
+            </div>
+            <h1 class="clash" id="detail-title"></h1>
+            <div class="detail-visual">
+              <img id="detail-image" alt="" />
+            </div>
+            <div class="metric-grid" id="detail-metrics">
+              <div class="metric-card" id="detail-outlier-card" hidden>
+                <p>Outlier Score</p>
+                <strong id="detail-outlier-metric"></strong>
+              </div>
+              <div class="metric-card" id="detail-views-card" hidden>
+                <p>Views</p>
+                <strong id="detail-views-metric"></strong>
+              </div>
+            </div>
+            <label class="detail-switch">
+              <input type="checkbox" id="detail-tech-toggle" />
+              Show technical details
+            </label>
+            <div id="detail-technical" hidden>
+              <h2 class="clash detail-section-title">Technical details</h2>
+              <p class="detail-match" id="detail-match"></p>
+              <p class="detail-ocr-label ocr">Text on thumbnail</p>
+              <p class="detail-ocr ocr" id="detail-ocr"></p>
+              <div id="detail-caption-wrap" hidden>
+                <p class="detail-ocr-label caption">Caption</p>
+                <p class="detail-ocr caption" id="detail-caption"></p>
+              </div>
+              <div id="detail-labels-wrap" hidden>
+                <p class="detail-ocr-label labels">Labels</p>
+                <p class="detail-ocr labels" id="detail-labels"></p>
+              </div>
+              <div id="detail-curiosity-wrap" hidden>
+                <p class="detail-ocr-label curiosity">Thumbnail type</p>
+                <div class="detail-tags" id="detail-curiosity"></div>
+              </div>
+              <div id="detail-stoppers-wrap" hidden>
+                <p class="detail-ocr-label stoppers">Scroll stoppers</p>
+                <div class="detail-tags" id="detail-stoppers"></div>
+              </div>
+              <div id="detail-outlier-wrap" hidden>
+                <p class="detail-ocr-label">Outlier score</p>
+                <p class="detail-ocr" id="detail-outlier"></p>
+              </div>
+              <div id="detail-rerank-wrap" hidden>
+                <p class="detail-ocr-label">AI rerank</p>
+                <p class="detail-ocr" id="detail-rerank"></p>
+              </div>
+            </div>
+          </div>
+          <aside class="detail-side">
+            <div class="side-card">
+              <div class="side-channel">
+                <div>
+                  <button type="button" class="side-channel-name" id="detail-channel"></button>
+                  <p class="detail-views" id="detail-views"></p>
+                </div>
+                <a id="detail-youtube" class="side-external" href="#" target="_blank" rel="noopener noreferrer" aria-label="Open on YouTube">
+                  <iconify-icon icon="lucide:external-link"></iconify-icon>
+                </a>
+              </div>
+              <button type="button" class="btn-white btn-block" id="detail-save">
+                <iconify-icon icon="lucide:bookmark"></iconify-icon>
+                Save to Collection
+              </button>
+              <div class="side-actions">
+                <button type="button" id="detail-share">
+                  <iconify-icon icon="lucide:share-2"></iconify-icon>
+                  Share
+                </button>
+                <a id="detail-assets" href="#" download>
+                  <iconify-icon icon="lucide:download"></iconify-icon>
+                  Assets
+                </a>
+              </div>
+            </div>
+          </aside>
+        </div>
+        <section class="similar-block">
+          <div class="similar-head">
+            <h2 class="clash">Similar Outliers</h2>
+          </div>
+          <div class="grid" id="detail-similar-grid"></div>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <div class="footer-inner">
+          <div>
+            <a class="logo clash footer-logo" href="./">THUMBSTATS<span>.</span></a>
+            <p>Search YouTube thumbnails by what is in the image, including text printed on the thumbnail.</p>
+          </div>
+        </div>
+        <div class="footer-base">
+          <p>© 2026 THUMBSTATS. All rights reserved.</p>
+        </div>
+      </footer>
+    </div>
+
+    <div class="mobile-nav" id="mobile-nav">
+      <button type="button" id="mobile-browse" class="is-active" aria-label="Browse">
+        <iconify-icon icon="lucide:home"></iconify-icon>
+      </button>
+      <button type="button" id="mobile-search" aria-label="Search">
+        <iconify-icon icon="lucide:search"></iconify-icon>
+      </button>
+      <button type="button" id="mobile-collections" aria-label="Collections">
+        <iconify-icon icon="lucide:folder-heart"></iconify-icon>
+      </button>
+    </div>
 
     <div class="thumb-menu" id="thumb-menu" hidden role="menu">
       <button type="button" data-action="similar" role="menuitem">View similar thumbnails</button>
       <button type="button" data-action="channel" role="menuitem">View all thumbnails from this channel</button>
       <button type="button" data-action="details" role="menuitem">Details</button>
+      <button type="button" data-action="save" role="menuitem">Save to collection</button>
       <a id="thumb-menu-watch" href="#" target="_blank" rel="noopener noreferrer" role="menuitem">Open on YouTube</a>
     </div>
 
@@ -162,59 +303,12 @@
         <p id="save-title"></p>
         <div id="save-groups"></div>
         <label>
-          New group
-          <input id="save-new-group" type="text" maxlength="60" placeholder="Group name" />
+          New collection
+          <input id="save-new-group" type="text" maxlength="60" placeholder="Collection name" />
         </label>
         <div class="save-actions">
           <button type="submit" value="cancel">Cancel</button>
           <button type="submit" value="save" id="save-confirm">Save</button>
-        </div>
-      </form>
-    </dialog>
-
-    <dialog class="detail" id="detail-dialog">
-      <form method="dialog" class="detail-card">
-        <button class="detail-close" value="close" aria-label="Close details">
-          Close
-        </button>
-        <img id="detail-image" alt="" />
-        <div class="detail-body">
-          <h2 id="detail-title"></h2>
-          <p id="detail-channel"></p>
-          <p id="detail-views"></p>
-          <label class="detail-switch">
-            <input type="checkbox" id="detail-tech-toggle" />
-            Show technical details
-          </label>
-          <div id="detail-technical" hidden>
-            <p class="detail-match" id="detail-match"></p>
-            <p class="detail-ocr-label ocr">Text on thumbnail</p>
-            <p class="detail-ocr ocr" id="detail-ocr"></p>
-            <div id="detail-caption-wrap" hidden>
-              <p class="detail-ocr-label caption">Caption</p>
-              <p class="detail-ocr caption" id="detail-caption"></p>
-            </div>
-            <div id="detail-labels-wrap" hidden>
-              <p class="detail-ocr-label labels">Labels</p>
-              <p class="detail-ocr labels" id="detail-labels"></p>
-            </div>
-            <div id="detail-curiosity-wrap" hidden>
-              <p class="detail-ocr-label curiosity">Thumbnail type</p>
-              <div class="detail-tags" id="detail-curiosity"></div>
-            </div>
-            <div id="detail-stoppers-wrap" hidden>
-              <p class="detail-ocr-label stoppers">Scroll stoppers</p>
-              <div class="detail-tags" id="detail-stoppers"></div>
-            </div>
-            <div id="detail-outlier-wrap" hidden>
-              <p class="detail-ocr-label">Outlier score</p>
-              <p class="detail-ocr" id="detail-outlier"></p>
-            </div>
-            <div id="detail-rerank-wrap" hidden>
-              <p class="detail-ocr-label">AI rerank</p>
-              <p class="detail-ocr" id="detail-rerank"></p>
-            </div>
-          </div>
         </div>
       </form>
     </dialog>

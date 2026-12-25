@@ -1,8 +1,8 @@
-# YT-Thumbnail-Search
+# THUMBSTATS
 
 Search YouTube thumbnails by what is in the image, including text printed on the thumbnail.
 
-This branch (`ui/search-page`) is the frontend only: search page, results grid, Similar action, infinite scroll, and a small API client. Indexing, embeddings, and ranking live on the backend branch.
+This branch is the frontend only: search page, results grid, Similar action, infinite scroll, and a small API client. Indexing, embeddings, and ranking live on the backend branch.
 
 ## Run locally
 

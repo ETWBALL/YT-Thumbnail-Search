@@ -50,11 +50,28 @@ const loadMoreBtn = document.getElementById("load-more");
 const retryBtn = document.getElementById("retry-page");
 const endNote = document.getElementById("end-note");
 const sentinel = document.getElementById("scroll-sentinel");
-const dialog = document.getElementById("detail-dialog");
+const detailShell = document.getElementById("detail-shell");
+const detailBack = document.getElementById("detail-back");
 const detailImage = document.getElementById("detail-image");
 const detailTitle = document.getElementById("detail-title");
 const detailChannel = document.getElementById("detail-channel");
 const detailViews = document.getElementById("detail-views");
+const detailType = document.getElementById("detail-type");
+const detailDate = document.getElementById("detail-date");
+const detailOutlierCard = document.getElementById("detail-outlier-card");
+const detailOutlierMetric = document.getElementById("detail-outlier-metric");
+const detailViewsCard = document.getElementById("detail-views-card");
+const detailViewsMetric = document.getElementById("detail-views-metric");
+const detailSave = document.getElementById("detail-save");
+const detailShare = document.getElementById("detail-share");
+const detailAssets = document.getElementById("detail-assets");
+const detailYoutube = document.getElementById("detail-youtube");
+const detailSimilarGrid = document.getElementById("detail-similar-grid");
+const resultCount = document.getElementById("result-count");
+const typePills = document.getElementById("type-pills");
+const navBrowse = document.getElementById("nav-browse");
+const collectionFilter = document.getElementById("collection-filter");
+const createCollectionBtn = document.getElementById("create-collection");
 const detailOcr = document.getElementById("detail-ocr");
 const detailMatch = document.getElementById("detail-match");
 const detailCaption = document.getElementById("detail-caption");
@@ -153,6 +170,9 @@ const state = {
   pendingSave: null,
   savedOpen: false,
   openGroupId: "",
+  detailOpen: false,
+  detailResult: null,
+  collectionQuery: "",
   showTechnical: loadShowTechnicalDetails(),
 };
 
@@ -330,13 +350,21 @@ function renderFilterPanel() {
   syncFilterControls();
 }
 
+function syncLandingChrome() {
+  chips.hidden = searchActive();
+}
+
 function syncFilterControls() {
+  syncLandingChrome();
   const count = activeFilterCount();
   filterCount.hidden = count === 0;
   filterCount.textContent = String(count);
   clearFiltersBtn.hidden = count === 0;
   filtersToggle.setAttribute("aria-expanded", state.filtersOpen ? "true" : "false");
   filtersPanel.hidden = !state.filtersOpen || !searchActive();
+  for (const pill of typePills.querySelectorAll(".type-pill")) {
+    pill.classList.toggle("is-active", pill.dataset.short === state.isShort);
+  }
   for (const chip of filtersPanel.querySelectorAll(".filter-chip[data-param]")) {
     const selected = selectedFor(chip.dataset.param);
     chip.setAttribute("aria-pressed", selected.includes(chip.dataset.value) ? "true" : "false");
@@ -407,13 +435,16 @@ function updateMeta() {
   if (state.channelId) {
     const name = state.channelName || "this channel";
     resultMeta.textContent = `${name} · ${count} thumbnail${count === 1 ? "" : "s"}`;
-    return;
-  }
-  if (state.similarId || state.imageSearch) {
+  } else if (state.similarId || state.imageSearch) {
     resultMeta.textContent = `${count} similar thumbnail${count === 1 ? "" : "s"}`;
-    return;
+  } else {
+    resultMeta.textContent = `${count} match${count === 1 ? "" : "es"}`;
   }
-  resultMeta.textContent = `${count} match${count === 1 ? "" : "es"}`;
+  if (resultCount) {
+    resultCount.textContent = count
+      ? `Showing 1 - ${count} of ${count}${state.nextCursor ? "+" : ""} results`
+      : "";
+  }
 }
 
 function updatePager() {
@@ -448,12 +479,75 @@ function syncTechnicalDetails() {
   detailTechToggle.checked = state.showTechnical;
 }
 
+function formatUploadDate(value) {
+  const text = String(value || "").replace(/-/g, "");
+  if (!/^\d{8}$/.test(text)) return "";
+  const date = new Date(`${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+function closeDetail() {
+  state.detailOpen = false;
+  state.detailResult = null;
+  detailShell.hidden = true;
+  if (state.savedOpen) savedShell.hidden = false;
+  else resultsShell.hidden = false;
+}
+
+async function loadDetailSimilar(result) {
+  detailSimilarGrid.innerHTML = "";
+  try {
+    const payload = await searchSimilar(result.video_id, { limit: 4, sort: "match" });
+    for (const item of payload.results || []) {
+      if (item.video_id === result.video_id) continue;
+      detailSimilarGrid.appendChild(createCard(item));
+    }
+  } catch {
+    detailSimilarGrid.innerHTML = "";
+  }
+}
+
 function openDetail(result) {
+  state.detailOpen = true;
+  state.detailResult = result;
+  resultsShell.hidden = true;
+  savedShell.hidden = true;
+  detailShell.hidden = false;
+  hideThumbMenu();
+  window.scrollTo(0, 0);
   detailImage.src = thumbnailUrl(result.video_id);
   detailImage.alt = result.title;
   detailTitle.textContent = result.title;
   detailChannel.textContent = result.channel || "";
   detailViews.textContent = formatViews(result.views);
+  detailYoutube.href = watchUrl(result.video_id);
+  detailAssets.href = thumbnailUrl(result.video_id);
+  detailAssets.setAttribute("download", `${result.video_id}.jpg`);
+  if (result.is_short === true || result.is_short === false) {
+    detailType.hidden = false;
+    detailType.textContent = result.is_short ? "Shorts" : "Long-form";
+  } else {
+    detailType.hidden = true;
+    detailType.textContent = "";
+  }
+  const pulled = formatUploadDate(result.upload_date);
+  detailDate.hidden = !pulled;
+  detailDate.textContent = pulled;
+  if (result.outlier_score != null) {
+    detailOutlierCard.hidden = false;
+    detailOutlierMetric.textContent = `${Number(result.outlier_score).toFixed(1)}x`;
+  } else {
+    detailOutlierCard.hidden = true;
+    detailOutlierMetric.textContent = "";
+  }
+  if (result.views != null) {
+    detailViewsCard.hidden = false;
+    detailViewsMetric.textContent = formatViews(result.views).replace(/ views$/, "");
+  } else {
+    detailViewsCard.hidden = true;
+    detailViewsMetric.textContent = "";
+  }
   detailMatch.textContent = reasonLabels(result).join(" · ");
   const ocr = result.ocr_text || "No OCR text returned for this thumbnail.";
   detailOcr.innerHTML = result.ocr_text
@@ -499,7 +593,7 @@ function openDetail(result) {
   }
 
   syncTechnicalDetails();
-  dialog.showModal();
+  loadDetailSimilar(result);
 }
 
 function hideThumbMenu() {
@@ -527,6 +621,9 @@ function createCard(result, { savedGroupId = "" } = {}) {
   card.className = "card";
   card.dataset.videoId = result.video_id;
 
+  const media = document.createElement("div");
+  media.className = "card-media";
+
   const thumb = document.createElement("button");
   thumb.type = "button";
   thumb.className = "thumb-wrap";
@@ -545,20 +642,56 @@ function createCard(result, { savedGroupId = "" } = {}) {
     event.stopPropagation();
     openThumbMenu(result, thumb);
   });
+  thumb.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    openThumbMenu(result, thumb);
+  });
 
   if (result.outlier_score != null) {
     const badge = document.createElement("span");
     badge.className = "badge";
     badge.textContent = `${result.outlier_score.toFixed(1)}x`;
-    thumb.appendChild(badge);
+    media.appendChild(badge);
   }
 
   if (result.ocr_text) {
     const ocr = document.createElement("span");
     ocr.className = "ocr-hover";
     ocr.innerHTML = highlightTerms(result.ocr_text, highlightSource(result));
-    thumb.appendChild(ocr);
+    media.appendChild(ocr);
   }
+
+  const overlay = document.createElement("div");
+  overlay.className = "card-overlay";
+  const overlayRow = document.createElement("div");
+  overlayRow.className = "overlay-row";
+  const overlayActions = document.createElement("div");
+  overlayActions.className = "overlay-actions";
+
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "card-save";
+  saveBtn.setAttribute("aria-label", isSaved(result.video_id) ? "Saved" : "Save to collection");
+  saveBtn.setAttribute("aria-pressed", isSaved(result.video_id) ? "true" : "false");
+  saveBtn.innerHTML = '<iconify-icon icon="lucide:bookmark"></iconify-icon>';
+  saveBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openSaveDialog(result);
+  });
+
+  const detailsBtn = document.createElement("button");
+  detailsBtn.type = "button";
+  detailsBtn.className = "details-btn";
+  detailsBtn.textContent = "Details";
+  detailsBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openDetail(result);
+  });
+
+  overlayActions.append(saveBtn);
+  overlayRow.append(overlayActions, detailsBtn);
+  overlay.append(overlayRow);
+  media.append(thumb, overlay);
 
   const body = document.createElement("div");
   body.className = "card-body";
@@ -572,9 +705,27 @@ function createCard(result, { savedGroupId = "" } = {}) {
 
   const meta = document.createElement("p");
   meta.className = "card-meta";
-  meta.textContent = [result.channel, formatViews(result.views)]
-    .filter(Boolean)
-    .join(" · ");
+  meta.textContent = result.channel || "";
+
+  const stats = document.createElement("div");
+  stats.className = "card-stats";
+  const views = formatViews(result.views);
+  if (views) {
+    const viewsEl = document.createElement("span");
+    viewsEl.textContent = views;
+    stats.appendChild(viewsEl);
+  }
+  const uploaded = formatUploadDate(result.upload_date);
+  if (uploaded) {
+    if (stats.childNodes.length) {
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      stats.appendChild(dot);
+    }
+    const dateEl = document.createElement("span");
+    dateEl.textContent = uploaded;
+    stats.appendChild(dateEl);
+  }
 
   const reasons = document.createElement("div");
   reasons.className = "reason-chips";
@@ -585,32 +736,21 @@ function createCard(result, { savedGroupId = "" } = {}) {
     reasons.appendChild(chip);
   }
 
-  const actions = document.createElement("div");
-  actions.className = "card-actions";
-
-  const saveBtn = document.createElement("button");
-  saveBtn.type = "button";
-  saveBtn.className = "card-save";
-  saveBtn.textContent = isSaved(result.video_id) ? "Saved" : "Save";
-  saveBtn.setAttribute("aria-pressed", isSaved(result.video_id) ? "true" : "false");
-  saveBtn.addEventListener("click", () => openSaveDialog(result));
-
-  actions.append(saveBtn);
+  body.append(title, meta);
+  if (stats.childNodes.length) body.append(stats);
+  if (reasons.childNodes.length) body.append(reasons);
   if (savedGroupId) {
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
+    removeBtn.className = "card-remove";
     removeBtn.textContent = "Remove";
     removeBtn.addEventListener("click", () => {
       removeThumbnailFromGroup(savedGroupId, result.video_id);
       openSavedGroup(savedGroupId);
     });
-    actions.append(removeBtn);
+    body.append(removeBtn);
   }
-
-  body.append(title, meta);
-  if (reasons.childNodes.length) body.append(reasons);
-  body.append(actions);
-  card.append(thumb, body);
+  card.append(media, body);
   return card;
 }
 
@@ -770,6 +910,7 @@ function rememberRecent(entry) {
 }
 
 async function runImageSearch(file) {
+  closeDetail();
   closeSavedView();
   clearChannel();
   if (!["match", "outlier"].includes(state.sort)) state.sort = "match";
@@ -792,6 +933,7 @@ async function runImageSearch(file) {
 
 async function runSearch(query) {
   const q = query.trim();
+  closeDetail();
   closeSavedView();
   clearImageSearch();
   clearChannel();
@@ -819,6 +961,7 @@ async function runSearch(query) {
 }
 
 async function runSimilar(videoId, title = "") {
+  closeDetail();
   closeSavedView();
   clearImageSearch();
   clearChannel();
@@ -852,6 +995,7 @@ async function runChannel(channelId, channelName = "") {
     setStatus("This thumbnail has no channel id, so the channel view cannot open.", "error");
     return;
   }
+  closeDetail();
   closeSavedView();
   clearImageSearch();
   setUploadError("");
@@ -1047,67 +1191,139 @@ function closeSavedView() {
   state.savedOpen = false;
   state.openGroupId = "";
   savedShell.hidden = true;
+  closeDetail();
   resultsShell.hidden = false;
+}
+
+function formatUpdated(updatedAt) {
+  if (!updatedAt) return "";
+  const delta = Date.now() - updatedAt;
+  const minutes = Math.round(delta / 60000);
+  if (minutes < 1) return "Updated just now";
+  if (minutes < 60) return `Updated ${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `Updated ${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days === 1) return "Updated Yesterday";
+  if (days < 14) return `Updated ${days} days ago`;
+  return `Updated ${new Date(updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+}
+
+function createCollection() {
+  const name = window.prompt("Collection name", "");
+  if (name == null) return;
+  createGroup(name);
+  state.openGroupId = "";
+  renderSavedGroups();
 }
 
 function renderSavedGroups() {
   const saved = loadSaved();
-  savedTitle.textContent = "Saved groups";
+  const query = state.collectionQuery.trim().toLowerCase();
+  const groups = saved.groups
+    .filter((group) => !query || group.name.toLowerCase().includes(query))
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  savedTitle.textContent = "Saved Collections";
   savedBack.hidden = true;
   savedGrid.hidden = true;
   savedGroups.hidden = false;
   savedGroups.innerHTML = "";
   if (!saved.groups.length) {
-    savedGroups.innerHTML = "<p class='saved-note'>No saved groups yet. Use Save on a thumbnail.</p>";
-    return;
+    savedGroups.innerHTML = `
+      <div class="saved-empty">
+        <h2 class="clash">No collections found</h2>
+        <p class="saved-note">You haven't created any collections yet. Start by bookmarking thumbnails or create your first collection manually.</p>
+      </div>
+    `;
   }
-  for (const group of saved.groups) {
+  for (const group of groups) {
     const card = document.createElement("article");
-    card.className = "group-card";
-    const cover = group.items[0];
-    if (cover) {
-      const img = document.createElement("img");
-      img.src = thumbnailUrl(cover.video_id);
-      img.alt = "";
-      card.appendChild(img);
-    } else {
-      const empty = document.createElement("div");
-      empty.className = "group-cover";
-      card.appendChild(empty);
+    card.className = "collection-card";
+    const preview = document.createElement("div");
+    preview.className = "collection-preview";
+    const gridPreview = document.createElement("div");
+    gridPreview.className = "preview-grid";
+    for (let i = 0; i < 4; i += 1) {
+      const item = group.items[i];
+      if (i === 3 && group.items.length > 4) {
+        const more = document.createElement("div");
+        more.className = "preview-more";
+        more.textContent = `+${group.items.length - 3}`;
+        gridPreview.appendChild(more);
+      } else if (item) {
+        const img = document.createElement("img");
+        img.src = thumbnailUrl(item.video_id);
+        img.alt = "";
+        gridPreview.appendChild(img);
+      } else {
+        const empty = document.createElement("div");
+        empty.className = "preview-empty";
+        empty.innerHTML = '<iconify-icon icon="lucide:image"></iconify-icon>';
+        gridPreview.appendChild(empty);
+      }
     }
-    const body = document.createElement("div");
-    body.className = "group-card-body";
-    const heading = document.createElement("h3");
-    heading.textContent = group.name;
-    const count = document.createElement("p");
-    count.textContent = `${group.items.length} thumbnail${group.items.length === 1 ? "" : "s"}`;
-    const actions = document.createElement("div");
-    actions.className = "group-actions";
+    const overlay = document.createElement("div");
+    overlay.className = "action-overlay";
     const open = document.createElement("button");
     open.type = "button";
-    open.textContent = "Open";
-    open.addEventListener("click", () => openSavedGroup(group.id));
+    open.className = "open-collection";
+    open.setAttribute("aria-label", `Open ${group.name}`);
+    open.innerHTML = '<iconify-icon icon="lucide:external-link"></iconify-icon>';
+    open.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openSavedGroup(group.id);
+    });
     const rename = document.createElement("button");
     rename.type = "button";
-    rename.textContent = "Rename";
-    rename.addEventListener("click", () => {
-      const name = window.prompt("Rename group", group.name);
+    rename.setAttribute("aria-label", `Rename ${group.name}`);
+    rename.innerHTML = '<iconify-icon icon="lucide:pencil"></iconify-icon>';
+    rename.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const name = window.prompt("Rename collection", group.name);
       if (name == null) return;
       renameGroup(group.id, name);
       renderSavedGroups();
     });
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.textContent = "Delete";
-    remove.addEventListener("click", () => {
+    remove.className = "delete-collection";
+    remove.setAttribute("aria-label", `Delete ${group.name}`);
+    remove.innerHTML = '<iconify-icon icon="lucide:trash-2"></iconify-icon>';
+    remove.addEventListener("click", (event) => {
+      event.stopPropagation();
       deleteGroup(group.id);
       renderSavedGroups();
     });
-    actions.append(open, rename, remove);
-    body.append(heading, count, actions);
-    card.appendChild(body);
+    overlay.append(open, rename, remove);
+    preview.append(gridPreview, overlay);
+    const heading = document.createElement("h3");
+    heading.className = "clash";
+    heading.textContent = group.name;
+    const meta = document.createElement("div");
+    meta.className = "collection-meta";
+    const count = document.createElement("span");
+    count.textContent = `${group.items.length} item${group.items.length === 1 ? "" : "s"}`;
+    meta.appendChild(count);
+    const updated = formatUpdated(group.updatedAt);
+    if (updated) {
+      const stamp = document.createElement("span");
+      stamp.textContent = updated;
+      meta.appendChild(stamp);
+    }
+    card.append(preview, heading, meta);
+    card.addEventListener("click", () => openSavedGroup(group.id));
     savedGroups.appendChild(card);
   }
+  const createCardEl = document.createElement("button");
+  createCardEl.type = "button";
+  createCardEl.className = "create-collection-card";
+  createCardEl.innerHTML = `
+    <span class="create-plus"><iconify-icon icon="lucide:plus"></iconify-icon></span>
+    <h3>Create New Collection</h3>
+    <p>Group your inspirations for specific projects or niches.</p>
+  `;
+  createCardEl.addEventListener("click", createCollection);
+  savedGroups.appendChild(createCardEl);
 }
 
 function openSavedGroup(groupId) {
@@ -1133,6 +1349,8 @@ function openSavedGroup(groupId) {
 
 function openSavedView() {
   state.savedOpen = true;
+  state.detailOpen = false;
+  detailShell.hidden = true;
   savedShell.hidden = false;
   resultsShell.hidden = true;
   hideThumbMenu();
@@ -1291,6 +1509,69 @@ thumbMenu.addEventListener("click", (event) => {
   if (button.dataset.action === "similar") runSimilar(result.video_id, result.title);
   if (button.dataset.action === "channel") runChannel(result.channel_id, result.channel);
   if (button.dataset.action === "details") openDetail(result);
+  if (button.dataset.action === "save") openSaveDialog(result);
+});
+
+typePills.addEventListener("click", (event) => {
+  const pill = event.target.closest(".type-pill");
+  if (!pill) return;
+  setShortFilter(pill.dataset.short);
+});
+
+navBrowse.addEventListener("click", () => {
+  closeDetail();
+  closeSavedView();
+  input.focus();
+});
+document.getElementById("mobile-browse").addEventListener("click", () => {
+  closeDetail();
+  closeSavedView();
+});
+document.getElementById("mobile-search").addEventListener("click", () => {
+  closeDetail();
+  closeSavedView();
+  input.focus();
+});
+document.getElementById("mobile-collections").addEventListener("click", () => {
+  state.openGroupId = "";
+  openSavedView();
+});
+
+detailBack.addEventListener("click", () => closeDetail());
+detailSave.addEventListener("click", () => {
+  if (state.detailResult) openSaveDialog(state.detailResult);
+});
+detailShare.addEventListener("click", async () => {
+  if (!state.detailResult) return;
+  const url = watchUrl(state.detailResult.video_id);
+  try {
+    if (navigator.share) await navigator.share({ title: state.detailResult.title, url });
+    else await navigator.clipboard.writeText(url);
+  } catch {
+    // Share cancelled or clipboard unavailable.
+  }
+});
+detailChannel.addEventListener("click", () => {
+  if (!state.detailResult) return;
+  const result = state.detailResult;
+  closeDetail();
+  runChannel(result.channel_id, result.channel);
+});
+
+collectionFilter.addEventListener("input", () => {
+  state.collectionQuery = collectionFilter.value;
+  if (state.savedOpen && !state.openGroupId) renderSavedGroups();
+});
+createCollectionBtn.addEventListener("click", () => {
+  if (!state.savedOpen) openSavedView();
+  createCollection();
+});
+
+window.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    input.focus();
+  }
 });
 
 document.addEventListener("click", (event) => {
