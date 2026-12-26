@@ -17,7 +17,12 @@ from thumbnail_search.config import (
     VIEW_SETTLE_DAYS,
 )
 from thumbnail_search.favorites import resolve_favorites
-from thumbnail_search.pipeline import caption_indexed_thumbnails, index_videos
+from thumbnail_search.pipeline import (
+    caption_indexed_thumbnails,
+    count_captioned_rows,
+    count_unfinished_captions,
+    index_videos,
+)
 from thumbnail_search.store import (
     StorageConfigError,
     existing_video_ids,
@@ -127,7 +132,16 @@ def _enrich(video: dict[str, Any], existing_channel: list[dict[str, Any]]) -> di
     return video
 
 
-def update_from_rss(channel_ids: list[str] | None = None, limit: int | None = None) -> dict[str, Any]:
+def _result_summary(action: str, added: int, captioned: int, remaining: int, remaining_label: str) -> str:
+    return f"{action}: added {added}, captioned {captioned}, remaining {remaining} {remaining_label}"
+
+
+def update_from_rss(
+    channel_ids: list[str] | None = None,
+    limit: int | None = None,
+    *,
+    caption_new_only: bool = False,
+) -> dict[str, Any]:
     if limit is not None and limit < 1:
         raise ValueError("limit must be at least 1")
     favorites = resolve_favorites()
@@ -190,6 +204,7 @@ def update_from_rss(channel_ids: list[str] | None = None, limit: int | None = No
                 waiting_ids.add(video["video_id"])
         save_pending(waiting)
 
+    known_before = set(known)
     indexed = {"indexed_now": 0}
     if to_index:
         context: list[dict[str, Any]] = []
@@ -197,8 +212,22 @@ def update_from_rss(channel_ids: list[str] | None = None, limit: int | None = No
             context.extend(fetch_channel_videos(channel_id))
         indexed = index_videos(context + to_index, overwrite=False)
 
+    newly_indexed_ids = (existing_video_ids() | {video["video_id"] for video in to_index}) - known_before
     caption_summary = None
-    if vision_available():
+    if caption_new_only:
+        if vision_available() and newly_indexed_ids:
+            caption_summary = caption_indexed_thumbnails(video_ids=newly_indexed_ids)
+        else:
+            caption_summary = {
+                "captioned_now": 0,
+                "tagged_now": 0,
+                "skipped": 0,
+                "caption_failures": 0,
+                "caption_limit": None,
+                "caption_limit_reached": False,
+                "remaining": count_unfinished_captions(newly_indexed_ids) if newly_indexed_ids else 0,
+            }
+    elif vision_available():
         indexed_now = indexed.get("indexed_now", 0)
         caption_limit = None if limit is None else max(0, limit - indexed_now)
         if caption_limit is None or caption_limit > 0:
@@ -231,9 +260,28 @@ def update_from_rss(channel_ids: list[str] | None = None, limit: int | None = No
     except StorageConfigError as exc:
         storage_error = str(exc)
 
+    added = int(indexed.get("indexed_now", 0) or 0)
+    remaining_uncaptioned_new = 0
+    if caption_new_only:
+        captioned = count_captioned_rows(newly_indexed_ids) if newly_indexed_ids else 0
+        remaining_uncaptioned_new = (
+            count_unfinished_captions(newly_indexed_ids) if newly_indexed_ids else 0
+        )
+        remaining = len(deferred_by_limit)
+        remaining_kind = "new uploads"
+        action_name = "Add new thumbnails"
+        action = "add-new"
+    else:
+        captioned = int((caption_summary or {}).get("captioned_now") or 0)
+        remaining = count_unfinished_captions()
+        remaining_kind = "uncaptioned thumbnails"
+        action_name = "Update thumbnails"
+        action = "update-rss"
+
     summary = stats()
     summary.update(
         {
+            "action": action,
             "checked_channels": len(tracked),
             "favorite_channels": favorites,
             "favorite_uploads_kept": len(favorite_new),
@@ -243,20 +291,33 @@ def update_from_rss(channel_ids: list[str] | None = None, limit: int | None = No
             "rejected_below_cutoff": len(rejected),
             "outlier_cutoff": OUTLIER_CUTOFF,
             "view_settle_days": VIEW_SETTLE_DAYS,
-            "indexed_now": indexed.get("indexed_now", 0),
+            "indexed_now": added,
+            "added": added,
+            "captioned": captioned,
+            "remaining": remaining,
+            "remaining_kind": remaining_kind,
+            "remaining_uncaptioned_new": remaining_uncaptioned_new,
             "deferred_by_limit": len(deferred_by_limit),
             "run_limit": limit,
+            "caption_new_only": caption_new_only,
+            "newly_indexed": len(newly_indexed_ids),
             "captioning": caption_summary,
             "curiosity_balance": type_report,
             "feed_errors": feed_errors,
             "maintenance": maintenance,
             "storage_error": storage_error,
+            "result_summary": _result_summary(action_name, added, captioned, remaining, remaining_kind),
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
     )
     if storage_error:
         raise StorageConfigError(storage_error)
     return summary
+
+
+def add_new_thumbnails(channel_ids: list[str] | None = None, limit: int = 500) -> dict[str, Any]:
+    """Index new uploads and caption only those new thumbnails."""
+    return update_from_rss(channel_ids=channel_ids, limit=limit, caption_new_only=True)
 
 
 def run_rss_loop(interval_hours: float = RSS_INTERVAL_HOURS, limit: int | None = None) -> None:

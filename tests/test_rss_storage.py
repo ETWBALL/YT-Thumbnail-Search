@@ -60,6 +60,8 @@ def test_update_rss_limit_defers_overflow_and_caps_captioning(monkeypatch):
     monkeypatch.setattr("thumbnail_search.rss.thin_curiosity_report", lambda *args, **kwargs: {})
     monkeypatch.setattr("thumbnail_search.rss.table_exists", lambda: False)
     monkeypatch.setattr("thumbnail_search.rss.stats", lambda: {"videos": 2})
+    monkeypatch.setattr("thumbnail_search.rss.count_unfinished_captions", lambda video_ids=None: 0)
+    monkeypatch.setattr("thumbnail_search.rss.count_captioned_rows", lambda video_ids=None: 0)
 
     summary = update_from_rss(channel_ids=["fav"], limit=2)
 
@@ -92,6 +94,8 @@ def test_update_rss_limit_captions_with_leftover_budget(monkeypatch):
     monkeypatch.setattr("thumbnail_search.rss.thin_curiosity_report", lambda *args, **kwargs: {})
     monkeypatch.setattr("thumbnail_search.rss.table_exists", lambda: False)
     monkeypatch.setattr("thumbnail_search.rss.stats", lambda: {"videos": 1})
+    monkeypatch.setattr("thumbnail_search.rss.count_unfinished_captions", lambda video_ids=None: 0)
+    monkeypatch.setattr("thumbnail_search.rss.count_captioned_rows", lambda video_ids=None: 1)
 
     summary = update_from_rss(channel_ids=["fav"], limit=5)
 
