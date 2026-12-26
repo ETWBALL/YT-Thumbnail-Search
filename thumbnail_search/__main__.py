@@ -84,6 +84,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     shorts_parser.add_argument("--force", action="store_true", help="Recheck rows that already have is_short")
 
+    prune_parser = sub.add_parser(
+        "prune-non-english",
+        help="Delete non-English channels and thumbnails from the index (favorite channels are always kept)",
+    )
+    prune_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Report what would be deleted without writing to the index",
+    )
+
     sub.add_parser("stats", help="Print index stats")
     recall_parser = sub.add_parser("recall-index", help="Compare indexed vector search with exact search")
     recall_parser.add_argument("--sample-size", type=int, default=20)
@@ -210,6 +220,22 @@ def main(argv: list[str] | None = None) -> int:
         summary = backfill_is_short(force=args.force)
         print(json.dumps(summary, indent=2))
         print(format_shorts_summary(summary))
+        return 0
+
+    if args.command == "prune-non-english":
+        from thumbnail_search.prune import prune_non_english
+
+        try:
+            summary = prune_non_english(dry_run=args.dry_run)
+            print(json.dumps(summary, indent=2))
+            print(summary["result_summary"])
+        except Exception as exc:
+            from thumbnail_search.store import StorageConfigError
+
+            if isinstance(exc, StorageConfigError):
+                print(str(exc), file=sys.stderr)
+                return 2
+            raise
         return 0
 
     if args.command == "stats":

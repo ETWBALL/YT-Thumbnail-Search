@@ -11,6 +11,15 @@ from thumbnail_search.config import (
     MIN_VIDEOS_PER_CHANNEL,
     SAMPLE_SEED,
 )
+from thumbnail_search.favorites import parse_favorites
+from thumbnail_search.language import (
+    annotate_detected_english,
+    detect_channel_language,
+    favorite_name_keys,
+    is_english_channel,
+    is_english_row,
+    is_favorite_channel,
+)
 
 
 def _as_text(value: Any) -> str | None:
@@ -99,18 +108,64 @@ def group_by_channel(videos: Iterable[dict[str, Any]]) -> dict[str, list[dict[st
     return grouped
 
 
+def filter_english_dataset_videos(
+    videos: list[dict[str, Any]],
+    *,
+    favorite_ids: set[str] | None = None,
+    favorite_names: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Keep English channels/videos and every favorite-channel upload."""
+    fav_ids = set(favorite_ids or ())
+    fav_names = set(favorite_names or ()) | favorite_name_keys(parse_favorites())
+    grouped = group_by_channel(videos)
+    kept: list[dict[str, Any]] = []
+    for channel_id, rows in grouped.items():
+        channel_name = next((row.get("channel") for row in rows if row.get("channel")), "")
+        if is_favorite_channel(
+            channel_id=channel_id,
+            channel_name=channel_name,
+            favorite_ids=fav_ids,
+            favorite_names=fav_names,
+        ):
+            kept.extend(annotate_detected_english(row) for row in rows)
+            continue
+        if not is_english_channel(rows, default_when_unknown=True):
+            continue
+        channel_lang = detect_channel_language(rows) or "en"
+        for row in rows:
+            if not is_english_row(row, channel_language=channel_lang, default_when_unknown=True):
+                continue
+            kept.append(annotate_detected_english(row, channel_language=channel_lang))
+    return kept
+
+
 def sample_whole_channels(
     videos: list[dict[str, Any]],
     target: int,
     min_videos_per_channel: int = MIN_VIDEOS_PER_CHANNEL,
     seed: int = SAMPLE_SEED,
+    *,
+    favorite_ids: set[str] | None = None,
+    favorite_names: set[str] | None = None,
+    english_only: bool = True,
 ) -> list[dict[str, Any]]:
     """Sample entire channels until the thumbnail target is reached.
 
     Channels with fewer than ``min_videos_per_channel`` uploads in the source
-    data are skipped so outlier scores can use a channel baseline.
+    data are skipped so outlier scores can use a channel baseline. When
+    ``english_only`` is true, non-English channels and videos are skipped;
+    favorite channels are always kept.
     """
-    grouped = group_by_channel(videos)
+    pool = (
+        filter_english_dataset_videos(
+            videos,
+            favorite_ids=favorite_ids,
+            favorite_names=favorite_names,
+        )
+        if english_only
+        else videos
+    )
+    grouped = group_by_channel(pool)
     eligible = [
         channel_id
         for channel_id, rows in grouped.items()
