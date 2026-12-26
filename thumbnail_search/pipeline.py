@@ -240,6 +240,7 @@ def caption_indexed_thumbnails(
     limit: int | None = None,
     video_ids: set[str] | list[str] | None = None,
     deadline: float | None = None,
+    only_unfinished: bool = False,
 ) -> dict[str, Any]:
     """Fill captions, labels, curiosity types, and scroll stoppers on indexed rows.
 
@@ -248,6 +249,8 @@ def caption_indexed_thumbnails(
     `limit` caps how many unfinished rows this call will try.
     `video_ids` restricts captioning to those indexed rows.
     `deadline` stops starting new captions when the cloud job needs time left to save.
+    `only_unfinished` iterates only rows `row_needs_caption` selects. The progress bar
+    then skips thumbnails that already have a caption and tags.
     """
     if limit is not None and limit < 1:
         raise ValueError("limit must be at least 1")
@@ -277,6 +280,8 @@ def caption_indexed_thumbnails(
 
     allowed = None if video_ids is None else set(video_ids)
     rows = _caption_rows(allowed)
+    if only_unfinished:
+        rows = [row for row in rows if row_needs_caption(row)]
     updated = 0
     skipped = 0
     failures = 0
@@ -298,7 +303,8 @@ def caption_indexed_thumbnails(
 
     interrupted = False
     try:
-        for row in tqdm(rows, desc="Captioning thumbnails", unit="thumbnail"):
+        progress = "Captioning uncaptioned thumbnails" if only_unfinished else "Captioning thumbnails"
+        for row in tqdm(rows, desc=progress, unit="thumbnail"):
             video_id = row["video_id"]
             if not row_needs_caption(row) and not force:
                 skipped += 1
@@ -371,14 +377,29 @@ def _format_result_summary(action: str, added: int, captioned: int, remaining: i
     return f"{action}: added {added}, captioned {captioned}, remaining {remaining} {remaining_label}"
 
 
-def caption_previous_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT) -> dict[str, Any]:
-    """Caption indexed thumbnails that still need captions. Does not add new thumbnails."""
+def _caption_existing_thumbnails(
+    limit: int,
+    *,
+    only_unfinished: bool,
+    action: str,
+    action_label: str,
+    remaining_label: str,
+) -> dict[str, Any]:
+    """Caption indexed thumbnails without adding new ones.
+
+    `only_unfinished` restricts the pass to rows that are not fully captioned.
+    Remaining always uses `row_needs_caption`: no caption, or a caption with
+    neither curiosity tags nor scroll-stopper tags.
+    """
     if limit < 1:
         raise ValueError("limit must be at least 1")
     from thumbnail_search.store import StorageConfigError, finalize_writes, refresh_table, table_exists
 
     before = stats()
-    caption_summary = caption_indexed_thumbnails(limit=limit, deadline=job_deadline_epoch())
+    caption_kwargs: dict[str, Any] = {"limit": limit, "deadline": job_deadline_epoch()}
+    if only_unfinished:
+        caption_kwargs["only_unfinished"] = True
+    caption_summary = caption_indexed_thumbnails(**caption_kwargs)
     maintenance = None
     storage_error = None
     try:
@@ -394,23 +415,24 @@ def caption_previous_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT) -> dict[str
     summary = stats()
     summary.update(
         {
-            "action": "caption-previous",
+            "action": action,
             "added": added,
             "captioned": captioned,
             "remaining": remaining,
-            "remaining_kind": "uncaptioned thumbnails",
+            "remaining_kind": remaining_label,
             "run_limit": limit,
+            "only_unfinished": only_unfinished,
             "stopped_for_time": bool(caption_summary.get("stopped_for_time")),
             "thumbnails_before": before.get("thumbnails", 0),
             "captioning": caption_summary,
             "maintenance": maintenance,
             "storage_error": storage_error,
             "result_summary": _format_result_summary(
-                "Caption previous thumbnails",
+                action_label,
                 added,
                 captioned,
                 remaining,
-                "uncaptioned thumbnails",
+                remaining_label,
             ),
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -418,6 +440,40 @@ def caption_previous_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT) -> dict[str
     if storage_error:
         raise StorageConfigError(storage_error)
     return summary
+
+
+def caption_previous_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT) -> dict[str, Any]:
+    """Scan every indexed thumbnail and caption rows that still need a caption or tags.
+
+    This pass walks fully captioned rows as well as unfinished ones. A row with a
+    caption but neither curiosity tags nor scroll-stopper tags is sent through
+    captioning. A row that already has a caption and tags is not rewritten.
+    Does not add new thumbnails.
+    """
+    return _caption_existing_thumbnails(
+        limit,
+        only_unfinished=False,
+        action="caption-previous",
+        action_label="Caption previous thumbnails",
+        remaining_label="uncaptioned thumbnails",
+    )
+
+
+def caption_uncaptioned_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT) -> dict[str, Any]:
+    """Caption only indexed thumbnails that are not fully captioned.
+
+    A row is not fully captioned when it has no caption, or when it has a caption
+    but neither curiosity tags nor scroll-stopper tags. Rows that already have a
+    caption and tags are not scanned and are not sent through captioning.
+    Does not add new thumbnails.
+    """
+    return _caption_existing_thumbnails(
+        limit,
+        only_unfinished=True,
+        action="caption-uncaptioned",
+        action_label="Caption uncaptioned thumbnails",
+        remaining_label="not-fully-captioned thumbnails",
+    )
 
 
 def tag_indexed_thumbnails(force: bool = False, limit: int | None = None) -> dict[str, Any]:

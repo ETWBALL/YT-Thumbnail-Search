@@ -4,9 +4,14 @@ import numpy as np
 import pytest
 
 from thumbnail_search import config
-from thumbnail_search.pipeline import caption_indexed_thumbnails, caption_previous_thumbnails
+from thumbnail_search.pipeline import (
+    caption_indexed_thumbnails,
+    caption_previous_thumbnails,
+    caption_uncaptioned_thumbnails,
+    row_needs_caption,
+)
 from thumbnail_search.rss import add_new_thumbnails, update_from_rss
-from thumbnail_search.store import fetch_videos, reset_connection, write_records
+from thumbnail_search.store import fetch_videos, reset_connection, update_captions, write_records
 
 
 WORKFLOW_DIR = Path(__file__).resolve().parents[1] / ".github" / "workflows"
@@ -192,6 +197,81 @@ def test_update_rss_still_captions_old_backlog_with_leftover_budget(monkeypatch)
     assert summary["caption_new_only"] is False
 
 
+def test_row_needs_caption_requires_a_caption_and_either_tag_list():
+    assert row_needs_caption({"caption": "", "curiosity_types": [], "scroll_stoppers": []}) is True
+    assert row_needs_caption({"caption": "text", "curiosity_types": [], "scroll_stoppers": []}) is True
+    assert row_needs_caption({"caption": "text", "curiosity_types": None, "scroll_stoppers": None}) is True
+    assert row_needs_caption({"caption": "", "curiosity_types": ["story"], "scroll_stoppers": []}) is True
+    assert row_needs_caption({"caption": "text", "curiosity_types": ["story"], "scroll_stoppers": []}) is False
+    assert row_needs_caption({"caption": "text", "curiosity_types": [], "scroll_stoppers": ["face"]}) is False
+    assert (
+        row_needs_caption({"caption": "text", "curiosity_types": ["story"], "scroll_stoppers": ["face"]}) is False
+    )
+
+
+def _described(video_id: str) -> dict:
+    return {
+        "caption": f"caption {video_id}",
+        "labels": ["chart"],
+        "curiosity_types": ["story"],
+        "scroll_stoppers": ["face"],
+    }
+
+
+def _seed_mixed_caption_rows() -> None:
+    """Leave vid5 empty. The other rows cover the fully-captioned and unfinished cases."""
+    update_captions(
+        [
+            {
+                "video_id": "vid1",
+                "caption": "caption without tags",
+                "labels": [],
+                "curiosity_types": [],
+                "scroll_stoppers": [],
+            },
+            {
+                "video_id": "vid2",
+                "caption": "fully done",
+                "labels": ["chart"],
+                "curiosity_types": ["story"],
+                "scroll_stoppers": ["face"],
+            },
+            {
+                "video_id": "vid3",
+                "caption": "curiosity only",
+                "labels": [],
+                "curiosity_types": ["story"],
+                "scroll_stoppers": [],
+            },
+            {
+                "video_id": "vid4",
+                "caption": "stopper only",
+                "labels": [],
+                "curiosity_types": [],
+                "scroll_stoppers": ["face"],
+            },
+            {
+                "video_id": "vid6",
+                "caption": "",
+                "labels": [],
+                "curiosity_types": ["story"],
+                "scroll_stoppers": [],
+            },
+        ]
+    )
+
+
+def _track_caption_scan(monkeypatch) -> list[str]:
+    scanned: list[str] = []
+
+    def tracking_tqdm(rows, **kwargs):
+        scanned.extend(row["video_id"] for row in rows)
+        return rows
+
+    monkeypatch.setattr("thumbnail_search.pipeline.tqdm", tracking_tqdm)
+    return scanned
+
+
 def test_caption_previous_does_not_add_thumbnails(monkeypatch):
     indexed = {"called": False}
     rss_called = {"called": False}
@@ -313,6 +393,198 @@ def test_caption_previous_early_stop_flushes_pending_and_prints_summary(caption_
     assert '"remaining": 1' in captured.out
 
 
+def test_caption_uncaptioned_selects_missing_caption_or_missing_tags_and_skips_finished(
+    caption_store, monkeypatch
+):
+    _seed_mixed_caption_rows()
+    scanned = _track_caption_scan(monkeypatch)
+    called: list[str] = []
+
+    def fake_describe(path: Path, video_id: str, force: bool = False):
+        called.append(video_id)
+        return _described(video_id)
+
+    monkeypatch.setattr("thumbnail_search.caption.describe_thumbnail", fake_describe)
+    summary = caption_uncaptioned_thumbnails(limit=10)
+    stored = fetch_videos(caption_store)
+
+    assert set(called) == {"vid1", "vid5", "vid6"}
+    assert set(scanned) == {"vid1", "vid5", "vid6"}
+    assert "vid2" not in scanned
+    assert "vid3" not in scanned
+    assert "vid4" not in scanned
+    assert stored["vid1"]["caption"] == "caption vid1"
+    assert stored["vid1"]["curiosity_types"] == ["story"]
+    assert stored["vid5"]["caption"] == "caption vid5"
+    assert stored["vid6"]["caption"] == "caption vid6"
+    assert stored["vid2"]["caption"] == "fully done"
+    assert stored["vid2"]["curiosity_types"] == ["story"]
+    assert stored["vid2"]["scroll_stoppers"] == ["face"]
+    assert stored["vid3"]["caption"] == "curiosity only"
+    assert stored["vid3"]["curiosity_types"] == ["story"]
+    assert stored["vid4"]["caption"] == "stopper only"
+    assert stored["vid4"]["scroll_stoppers"] == ["face"]
+    assert summary["action"] == "caption-uncaptioned"
+    assert summary["added"] == 0
+    assert summary["captioned"] == 3
+    assert summary["remaining"] == 0
+    assert summary["only_unfinished"] is True
+    assert summary["result_summary"] == (
+        "Caption uncaptioned thumbnails: added 0, captioned 3, "
+        "remaining 0 not-fully-captioned thumbnails"
+    )
+
+
+def test_caption_previous_still_scans_fully_captioned_rows(caption_store, monkeypatch):
+    _seed_mixed_caption_rows()
+    scanned = _track_caption_scan(monkeypatch)
+    called: list[str] = []
+
+    def fake_describe(path: Path, video_id: str, force: bool = False):
+        called.append(video_id)
+        return _described(video_id)
+
+    monkeypatch.setattr("thumbnail_search.caption.describe_thumbnail", fake_describe)
+    summary = caption_previous_thumbnails(limit=10)
+    stored = fetch_videos(caption_store)
+
+    assert set(scanned) == set(caption_store)
+    assert set(called) == {"vid1", "vid5", "vid6"}
+    assert stored["vid2"]["caption"] == "fully done"
+    assert stored["vid3"]["caption"] == "curiosity only"
+    assert stored["vid4"]["caption"] == "stopper only"
+    assert summary["action"] == "caption-previous"
+    assert summary["only_unfinished"] is False
+    assert summary["captioned"] == 3
+    assert summary["remaining"] == 0
+    assert summary["result_summary"] == (
+        "Caption previous thumbnails: added 0, captioned 3, remaining 0 uncaptioned thumbnails"
+    )
+
+
+def test_caption_uncaptioned_caps_at_limit_and_counts_not_fully_captioned(caption_store, monkeypatch):
+    _seed_mixed_caption_rows()
+    scanned = _track_caption_scan(monkeypatch)
+
+    def fake_describe(path: Path, video_id: str, force: bool = False):
+        return _described(video_id)
+
+    monkeypatch.setattr("thumbnail_search.caption.describe_thumbnail", fake_describe)
+    summary = caption_uncaptioned_thumbnails(limit=1)
+    stored = fetch_videos(caption_store)
+    unfinished = [video_id for video_id, row in stored.items() if row_needs_caption(row)]
+
+    assert set(scanned) == {"vid1", "vid5", "vid6"}
+    assert summary["captioned"] == 1
+    assert summary["remaining"] == 2
+    assert len(unfinished) == 2
+    assert stored["vid2"]["caption"] == "fully done"
+    assert summary["result_summary"] == (
+        "Caption uncaptioned thumbnails: added 0, captioned 1, "
+        "remaining 2 not-fully-captioned thumbnails"
+    )
+
+
+def test_caption_uncaptioned_does_not_add_thumbnails(monkeypatch):
+    indexed = {"called": False}
+
+    def fail_index(*_args, **_kwargs):
+        indexed["called"] = True
+        raise AssertionError("caption-uncaptioned must not index new thumbnails")
+
+    def fail_rss(*_args, **_kwargs):
+        raise AssertionError("caption-uncaptioned must not fetch RSS uploads")
+
+    def fake_caption(limit=None, deadline=None, only_unfinished=False):
+        assert only_unfinished is True
+        return {"captioned_now": 3, "caption_limit": limit, "remaining": 2, "stopped_for_time": False}
+
+    monkeypatch.setattr("thumbnail_search.pipeline.caption_indexed_thumbnails", fake_caption)
+    monkeypatch.setattr("thumbnail_search.pipeline.count_unfinished_captions", lambda video_ids=None: 2)
+    monkeypatch.setattr("thumbnail_search.pipeline.stats", lambda: {"thumbnails": 10, "captioned": 8})
+    monkeypatch.setattr("thumbnail_search.pipeline.index_videos", fail_index)
+    monkeypatch.setattr("thumbnail_search.rss.update_from_rss", fail_rss)
+    monkeypatch.setattr("thumbnail_search.store.table_exists", lambda: False)
+
+    summary = caption_uncaptioned_thumbnails(limit=5)
+
+    assert indexed["called"] is False
+    assert summary["action"] == "caption-uncaptioned"
+    assert summary["added"] == 0
+    assert summary["captioned"] == 3
+    assert summary["remaining"] == 2
+    assert summary["run_limit"] == 5
+    assert summary["only_unfinished"] is True
+    assert summary["result_summary"] == (
+        "Caption uncaptioned thumbnails: added 0, captioned 3, "
+        "remaining 2 not-fully-captioned thumbnails"
+    )
+
+
+def test_caption_uncaptioned_default_limit_is_400(monkeypatch):
+    seen = {}
+
+    def fake_caption(limit=None, deadline=None, only_unfinished=False):
+        seen["limit"] = limit
+        seen["only_unfinished"] = only_unfinished
+        return {"captioned_now": 0, "caption_limit": limit, "remaining": 0, "stopped_for_time": False}
+
+    monkeypatch.setattr("thumbnail_search.pipeline.caption_indexed_thumbnails", fake_caption)
+    monkeypatch.setattr("thumbnail_search.pipeline.count_unfinished_captions", lambda video_ids=None: 12)
+    monkeypatch.setattr("thumbnail_search.pipeline.stats", lambda: {"thumbnails": 12, "captioned": 0})
+    monkeypatch.setattr("thumbnail_search.store.table_exists", lambda: False)
+
+    summary = caption_uncaptioned_thumbnails()
+
+    assert seen["limit"] == 400
+    assert seen["only_unfinished"] is True
+    assert summary["run_limit"] == 400
+    assert summary["added"] == 0
+    assert summary["remaining"] == 12
+
+
+def test_caption_uncaptioned_early_stop_skips_finished_rows_and_prints_summary(
+    caption_store, monkeypatch, capsys
+):
+    _seed_mixed_caption_rows()
+    clock = {"now": 1000.0}
+    called: list[str] = []
+    monkeypatch.setenv("THUMBNAIL_JOB_STARTED_AT", "1000")
+    monkeypatch.setenv("THUMBNAIL_JOB_TIMEOUT_SECONDS", "50")
+    monkeypatch.setenv("THUMBNAIL_JOB_SAVE_RESERVE_SECONDS", "20")
+    monkeypatch.setattr("thumbnail_search.pipeline.time.time", lambda: clock["now"])
+
+    def fake_describe(path: Path, video_id: str, force: bool = False):
+        called.append(video_id)
+        clock["now"] += 15
+        return _described(video_id)
+
+    monkeypatch.setattr("thumbnail_search.caption.describe_thumbnail", fake_describe)
+    from thumbnail_search.__main__ import main
+
+    exit_code = main(["caption-uncaptioned", "--limit", "6"])
+    captured = capsys.readouterr()
+    stored = fetch_videos(caption_store)
+
+    assert exit_code == 0
+    assert "vid2" not in called
+    assert "vid3" not in called
+    assert "vid4" not in called
+    assert set(called) <= {"vid1", "vid5", "vid6"}
+    assert len(called) == 2
+    assert stored["vid2"]["caption"] == "fully done"
+    assert stored["vid3"]["caption"] == "curiosity only"
+    assert stored["vid4"]["caption"] == "stopper only"
+    assert (
+        "Caption uncaptioned thumbnails: added 0, captioned 2, "
+        "remaining 1 not-fully-captioned thumbnails"
+    ) in captured.out
+    assert '"stopped_for_time": true' in captured.out
+    assert '"added": 0' in captured.out
+    assert '"captioned": 2' in captured.out
+    assert '"remaining": 1' in captured.out
+
+
 def test_caption_video_ids_leaves_other_uncaptioned_rows_alone(caption_store, monkeypatch):
     def fake_describe(path: Path, video_id: str, force: bool = False):
         return {
@@ -350,15 +622,20 @@ def _active_lines(text: str) -> list[str]:
 
 def test_split_workflows_are_manual_share_concurrency_and_keep_the_cap():
     caption = _workflow_text("thumbnail-search-caption-previous.yml")
+    uncaptioned = _workflow_text("thumbnail-search-caption-uncaptioned.yml")
     add = _workflow_text("thumbnail-search-add-thumbnails.yml")
     names = {path.name for path in WORKFLOW_DIR.glob("*.yml")}
 
     assert "thumbnail-search-daily.yml" not in names
     assert "name: Caption previous thumbnails" in caption
+    assert "name: Caption uncaptioned thumbnails" in uncaptioned
     assert "name: Add new thumbnails" in add
+    assert "caption-uncaptioned" not in caption
+    assert "caption-previous" not in "\n".join(_active_lines(uncaptioned))
 
     for text, command in (
         (caption, "python -m thumbnail_search caption-previous --limit 400"),
+        (uncaptioned, "python -m thumbnail_search caption-uncaptioned --limit 400"),
         (add, "python -m thumbnail_search add-thumbnails --limit 400"),
     ):
         active = "\n".join(_active_lines(text))
