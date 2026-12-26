@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
+import os
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -38,7 +41,35 @@ REASONING_PREFIXES = (
 
 class CaptionParseError(RuntimeError):
     """Raised when a model response has no usable caption JSON."""
+
+
+class CaptionRequestError(RuntimeError):
+    """A Gemini caption request failed. `reason` is safe to log."""
+
+    def __init__(self, reason: str):
+        self.reason = redact_secrets(reason)
+        super().__init__(self.reason)
+
+
 TRANSIENT_STATUS = {408, 429, 500, 502, 503, 504}
+logger = logging.getLogger(__name__)
+
+_SECRET_ENV_NAMES = (
+    "GEMINI_API_KEY",
+    "THUMBNAIL_RERANK_API_KEY",
+    "THUMBNAIL_VISION_API_KEY",
+    "OPENAI_API_KEY",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_ACCOUNT_ID",
+    "THUMBNAIL_LANCEDB_URI",
+)
+_SECRET_PATTERNS = (
+    re.compile(r"([?&#](?:key|api_key|api-key|access_key|secret)=)[^&\s\"']+", re.I),
+    re.compile(r"((?:x-goog-api-key|authorization|api-key)\s*[:=]\s*)\S+", re.I),
+    re.compile(r"\b(Bearer\s+)\S+", re.I),
+    re.compile(r"\bAIza[0-9A-Za-z\-_]{10,}\b"),
+)
 
 EMPTY_DESCRIPTION = {
     "caption": "",
@@ -72,6 +103,109 @@ def vision_status() -> dict[str, Any]:
         "model": GEMINI_CAPTION_MODEL,
         "reason": UNAVAILABLE_REASON,
     }
+
+
+def _redact_match(match: re.Match[str]) -> str:
+    if match.lastindex:
+        return f"{match.group(1)}[REDACTED]"
+    return "[REDACTED]"
+
+
+def redact_secrets(text: str) -> str:
+    """Remove API keys and secret-bearing URLs from text that may be logged."""
+    redacted = str(text or "")
+    secrets: list[str] = []
+    key = gemini_api_key()
+    if len(key) >= 8:
+        secrets.append(key)
+    for name in _SECRET_ENV_NAMES:
+        value = (os.environ.get(name) or "").strip()
+        if len(value) >= 8:
+            secrets.append(value)
+    for secret in sorted(set(secrets), key=len, reverse=True):
+        redacted = redacted.replace(secret, "[REDACTED]")
+    for pattern in _SECRET_PATTERNS:
+        redacted = pattern.sub(_redact_match, redacted)
+    return redacted.replace("\r", " ").replace("\n", " ")
+
+
+def gemini_failure_reason(exc: BaseException) -> str:
+    """Classify a Gemini caption failure into a loggable reason.
+
+    The reason is one of: timeout, transport error, an HTTP status, an empty or
+    unreadable response, or the redacted exception message.
+    """
+    if isinstance(exc, CaptionRequestError):
+        return redact_secrets(exc.reason)
+    if isinstance(exc, httpx.TimeoutException):
+        return "timeout"
+    if isinstance(exc, httpx.TransportError):
+        return "transport error"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    text = redact_secrets(str(exc).strip() or exc.__class__.__name__)
+    status = re.search(r"\bHTTP (\d{3})\b", text)
+    if status:
+        return f"HTTP {status.group(1)}"
+    lowered = text.lower()
+    if "timeout" in lowered:
+        return "timeout"
+    if "transport error" in lowered:
+        return "transport error"
+    if isinstance(exc, (CaptionParseError, json.JSONDecodeError)) or _looks_unreadable(lowered):
+        if lowered.startswith("empty or unreadable response"):
+            return text
+        return f"empty or unreadable response: {text}"
+    return text
+
+
+def _looks_unreadable(lowered: str) -> bool:
+    markers = (
+        "no candidates",
+        "did not contain a json",
+        "empty or reasoning",
+        "unreadable",
+        "expecting value",
+    )
+    return any(marker in lowered for marker in markers)
+
+
+def log_caption_attempt(
+    video_id: str,
+    elapsed_seconds: float,
+    *,
+    download_failed: bool = False,
+    gemini_error: BaseException | None = None,
+    empty_tags: bool = False,
+    detail: str = "",
+) -> str:
+    """Log one caption attempt. Empty tags are recorded separately from failures."""
+    safe_id = redact_secrets(str(video_id or "")).replace(" ", "")
+    gemini_failed = gemini_error is not None and not download_failed
+    tags_empty = bool(empty_tags) and not download_failed and gemini_error is None
+    if download_failed:
+        reason = "thumbnail download failed"
+    elif gemini_error is not None:
+        reason = gemini_failure_reason(gemini_error)
+    elif tags_empty:
+        reason = "caption returned with no curiosity types or scroll stoppers"
+    else:
+        reason = redact_secrets(detail) if detail else ""
+    elapsed = max(0.0, float(elapsed_seconds))
+    message = (
+        f"caption attempt video_id={safe_id} elapsed_s={elapsed:.3f} "
+        f"download_failed={str(download_failed).lower()} "
+        f"gemini_failed={str(gemini_failed).lower()} "
+        f"empty_tags={str(tags_empty).lower()}"
+    )
+    if reason:
+        message = f"{message} reason={reason}"
+    # Failures and empty-tag results stay visible when logging is left at its default.
+    if download_failed or gemini_failed or tags_empty:
+        logger.warning(message)
+    else:
+        logger.info(message)
+    return message
 
 
 def _connect() -> sqlite3.Connection:
@@ -243,10 +377,14 @@ def _extract_text(payload: dict[str, Any]) -> str:
     return "\n".join(texts).strip()
 
 
+def _caption_request_error(reason: str) -> CaptionRequestError:
+    return CaptionRequestError(redact_secrets(reason))
+
+
 def _post_gemini(path: Path) -> str:
     key = gemini_api_key()
     if not key:
-        raise RuntimeError(UNAVAILABLE_REASON)
+        raise _caption_request_error(UNAVAILABLE_REASON)
 
     url = f"{GEMINI_API_BASE}/models/{GEMINI_CAPTION_MODEL}:generateContent"
     body = {
@@ -274,7 +412,7 @@ def _post_gemini(path: Path) -> str:
         "x-goog-api-key": key,
     }
 
-    last_error = "Gemini caption request failed"
+    last_error: CaptionRequestError | None = None
     for attempt in range(GEMINI_MAX_RETRIES):
         try:
             response = httpx.post(
@@ -284,16 +422,29 @@ def _post_gemini(path: Path) -> str:
                 timeout=GEMINI_TIMEOUT_SECONDS,
             )
             if response.status_code in TRANSIENT_STATUS:
-                last_error = f"Gemini caption request returned HTTP {response.status_code}"
+                last_error = _caption_request_error(f"HTTP {response.status_code}")
                 time.sleep(min(32, 2 ** attempt))
                 continue
             if response.status_code >= 400:
-                raise RuntimeError(f"Gemini caption request returned HTTP {response.status_code}")
-            return _extract_text(response.json())
+                raise _caption_request_error(f"HTTP {response.status_code}")
+            try:
+                payload = response.json()
+            except ValueError as exc:
+                raise _caption_request_error(f"empty or unreadable response: {exc}") from exc
+            try:
+                text = _extract_text(payload)
+            except RuntimeError as exc:
+                raise _caption_request_error(f"empty or unreadable response: {exc}") from exc
+            if not str(text or "").strip():
+                raise _caption_request_error("empty or unreadable response")
+            return text
         except (httpx.TimeoutException, httpx.TransportError) as exc:
-            last_error = f"Gemini caption request failed: {exc.__class__.__name__}"
+            if isinstance(exc, httpx.TimeoutException):
+                last_error = _caption_request_error("timeout")
+            else:
+                last_error = _caption_request_error("transport error")
             time.sleep(min(32, 2 ** attempt))
-    raise RuntimeError(last_error)
+    raise last_error or _caption_request_error("Gemini caption request failed")
 
 
 def describe_thumbnail(path: Path, video_id: str | None = None, force: bool = False) -> dict[str, Any]:
