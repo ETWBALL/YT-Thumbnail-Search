@@ -1,8 +1,8 @@
-# YT-Thumbnail-Search
+# THUMBSTATS
 
 Search YouTube thumbnails by what is in the image, including text printed on the thumbnail.
 
-This branch (`ui/search-page`) is the frontend only: search page, results grid, Similar action, infinite scroll, and a small API client. Indexing, embeddings, and ranking live on the backend branch.
+This branch is the frontend only: search page, results grid, Similar action, infinite scroll, and a small API client. Indexing, embeddings, and ranking live on the backend branch.
 
 ## Run locally
 
@@ -16,28 +16,17 @@ python3 -m http.server 8080
 
 Open [http://localhost:8080](http://localhost:8080).
 
-The page starts in **mock mode** so it can be reviewed without the backend. Example chips run fixture searches across 168 mock videos and paginate 36 at a time.
+The page always searches the live API. Start the API on port 8000 first, then open [http://localhost:8080](http://localhost:8080). A page served on localhost from a port other than 8000 calls `http://localhost:8000`. When the UI is served by the API, requests stay on the same origin.
 
-Mock review queries:
+Override the API origin with `?api=http://localhost:8000`, or set `localStorage.thumbnailSearch.apiBase`.
 
-- `simulate error` — first-page error state
-- `xyzzy` — empty state
-- `expire cursor` — the first next-page request expires, then the client retries with `exclude`
+If the search API is not running, the page says the search API isn't running.
 
 ## Filters
 
 The toolbar Filters control narrows a search by thumbnail type and scroll stoppers. Those lists live in `js/tag-config.js`. A shared link can include `curiosity_type` and `scroll_stopper` in the page URL.
 
-Upload image, or drop or paste a JPG, PNG, or WebP up to 8 MB, to search by thumbnail. Mock mode returns sample visual matches for any accepted image.
-
-### Switch to the live API
-
-```
-http://localhost:8080/?mode=live
-http://localhost:8080/?mode=live&api=http://localhost:8000
-```
-
-Or set `localStorage.thumbnailSearch.mode = "live"`.
+Upload image, or drop or paste a JPG, PNG, or WebP up to 8 MB, to search by thumbnail.
 
 ## API contract
 
@@ -93,4 +82,4 @@ Recent searches, saved groups, and the technical-details switch are stored in th
 ## Unfinished on this branch
 
 - Filters for outlier score, views, subscriber range, publish date, video length, and language are still reserved.
-- Live mode needs the backend routes above.
+- The page needs the backend routes above.
