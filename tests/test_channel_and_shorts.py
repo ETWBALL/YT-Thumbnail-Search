@@ -376,14 +376,119 @@ def test_backfill_fills_flag_without_rebuilding_index(tmp_path, monkeypatch):
     monkeypatch.setattr("thumbnail_search.shorts.resolve_is_short", fake_resolve)
     from thumbnail_search.shorts import backfill_is_short
 
-    summary = backfill_is_short(resolver=fake_resolve)
+    summary = backfill_is_short(resolver=fake_resolve, workers=2, batch_size=1)
+    assert summary["checked"] == 2
+    assert summary["labeled_shorts"] == 1
+    assert summary["labeled_long_form"] == 1
+    assert summary["already_labeled"] == 0
+    assert summary["still_unknown"] == 0
     assert summary["updated"] == 2
     assert summary["rebuilt_index"] is False
     assert fetch_video("short")["is_short"] is True
     assert fetch_video("long")["is_short"] is False
+    assert fetch_video("short")["caption"] == "caption"
+    assert fetch_video("long")["duration"] == 20
     after = open_table()
     assert [str(item) for item in after.list_indices()] == indices_before
     reset_connection()
+
+
+def test_backfill_skips_known_flags_unless_forced(tmp_path, monkeypatch):
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr(config, "DATA_DIR", data_dir)
+    monkeypatch.setattr(config, "LANCEDB_DIR", data_dir / "lancedb")
+    monkeypatch.setattr(config, "THUMBNAIL_DIR", data_dir / "thumbnails")
+    monkeypatch.setattr(config, "THUMBNAIL_LANCEDB_URI", "")
+    monkeypatch.setattr(config, "VECTOR_INDEX_MIN_ROWS", 100000)
+    reset_connection()
+    write_records(
+        [
+            _record("known-short", 1, is_short=True, duration=20),
+            _record("known-long", 2, is_short=False, duration=180),
+            _record("unknown", 3, is_short=None, duration=15),
+        ],
+        overwrite=True,
+    )
+    calls = []
+
+    def fake_resolve(video_id: str):
+        calls.append(video_id)
+        return video_id != "known-long"
+
+    from thumbnail_search.shorts import backfill_is_short, format_shorts_summary
+
+    summary = backfill_is_short(resolver=fake_resolve, workers=1, batch_size=10)
+    assert calls == ["unknown"]
+    assert summary["checked"] == 1
+    assert summary["labeled_shorts"] == 1
+    assert summary["already_labeled"] == 2
+    assert summary["still_unknown"] == 0
+    assert fetch_video("known-short")["is_short"] is True
+    assert fetch_video("known-long")["is_short"] is False
+    assert "Already labeled: 2" in format_shorts_summary(summary)
+
+    def force_resolve(video_id: str):
+        calls.append(video_id)
+        return True
+
+    forced = backfill_is_short(force=True, resolver=force_resolve, workers=1, batch_size=10)
+    assert set(calls) == {"unknown", "known-short", "known-long"}
+    assert forced["checked"] == 3
+    assert forced["already_labeled"] == 0
+    assert forced["labeled_shorts"] == 1
+    assert fetch_video("known-long")["is_short"] is True
+    reset_connection()
+
+
+def test_backfill_keeps_saved_labels_when_a_later_check_fails(tmp_path, monkeypatch):
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr(config, "DATA_DIR", data_dir)
+    monkeypatch.setattr(config, "LANCEDB_DIR", data_dir / "lancedb")
+    monkeypatch.setattr(config, "THUMBNAIL_DIR", data_dir / "thumbnails")
+    monkeypatch.setattr(config, "THUMBNAIL_LANCEDB_URI", "")
+    monkeypatch.setattr(config, "VECTOR_INDEX_MIN_ROWS", 100000)
+    reset_connection()
+    write_records(
+        [
+            _record("first", 1, is_short=None),
+            _record("second", 2, is_short=None),
+        ],
+        overwrite=True,
+    )
+
+    seen = []
+
+    def fake_resolve(video_id: str):
+        seen.append(video_id)
+        if len(seen) > 1:
+            raise RuntimeError("interrupted")
+        return True
+
+    from thumbnail_search.shorts import backfill_is_short
+
+    try:
+        backfill_is_short(resolver=fake_resolve, workers=1, batch_size=1)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("expected the second check to fail")
+    assert len(seen) == 2
+    assert fetch_video(seen[0])["is_short"] is True
+    assert fetch_video(seen[1])["is_short"] is None
+    reset_connection()
+
+
+def test_label_shorts_workflow_is_manual_and_shares_the_writer_lock():
+    from pathlib import Path
+
+    text = Path(".github/workflows/thumbnail-search-label-shorts.yml").read_text()
+    assert "workflow_dispatch:" in text
+    assert "\nschedule:" not in text
+    assert "group: thumbnail-r2-index-writer" in text
+    assert "cancel-in-progress: false" in text
+    assert "python -m thumbnail_search backfill-shorts" in text
+    assert "GEMINI_API_KEY" not in text
+    assert "caption" not in text
 
 
 def test_rss_index_path_fills_is_short_for_new_uploads(tmp_path, monkeypatch):

@@ -205,9 +205,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "backfill-shorts":
-        from thumbnail_search.shorts import backfill_is_short
+        from thumbnail_search.shorts import backfill_is_short, format_shorts_summary
 
-        print(json.dumps(backfill_is_short(force=args.force), indent=2))
+        summary = backfill_is_short(force=args.force)
+        print(json.dumps(summary, indent=2))
+        print(format_shorts_summary(summary))
         return 0
 
     if args.command == "stats":

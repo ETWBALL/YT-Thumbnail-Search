@@ -1,0 +1,65 @@
+name: Label Shorts and long-form
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Recheck rows that already have a Shorts or long-form flag
+        type: boolean
+        default: false
+
+concurrency:
+  group: thumbnail-r2-index-writer
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      THUMBNAIL_LANCEDB_URI: ${{ secrets.THUMBNAIL_LANCEDB_URI }}
+      R2_REGION: auto
+    steps:
+      - name: Check required secrets
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+
+          names = [
+              "R2_ACCOUNT_ID",
+              "R2_ACCESS_KEY_ID",
+              "R2_SECRET_ACCESS_KEY",
+              "THUMBNAIL_LANCEDB_URI",
+          ]
+          missing = [name for name in names if not os.environ.get(name)]
+          if missing:
+              print("Missing GitHub secrets: " + ", ".join(missing))
+              sys.exit(1)
+          PY
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -U pip
+          pip install lancedb pyarrow numpy httpx python-dotenv
+
+      - name: Label existing thumbnails as Shorts or long-form
+        run: |
+          if [ "${{ inputs.force }}" = "true" ]; then
+            python -m thumbnail_search backfill-shorts --force
+          else
+            python -m thumbnail_search backfill-shorts
+          fi
