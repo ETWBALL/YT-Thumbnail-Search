@@ -1,9 +1,7 @@
 /**
  * Search API client.
  *
- * This is the only module the UI uses to talk to search. Mock fixtures live
- * behind the same functions so the page can be reviewed before the backend
- * lands. Flip `config.mode` to `"live"` (or open `?mode=live`) to hit HTTP.
+ * This is the only module the UI uses to talk to the live search API.
  *
  * Expected contract
  * -----------------
@@ -68,8 +66,9 @@
  * field still renders. Missing next_cursor is treated as the last page.
  */
 
-import { config, isMockMode } from "./config.js";
-import { mockChannel, mockImageSearch, mockSearch, mockSimilar } from "./mock.js";
+import { config } from "./config.js";
+
+const API_NOT_RUNNING = "The search API isn't running.";
 
 const MATCH_REASONS = new Set(["image", "ocr", "caption", "label", "title"]);
 
@@ -185,7 +184,7 @@ async function request(path, params, signal) {
     });
   } catch (cause) {
     if (cause?.name === "AbortError") throw cause;
-    throw new SearchApiError("Could not reach the search API.", { cause });
+    throw new SearchApiError(API_NOT_RUNNING, { cause });
   }
 
   let payload = null;
@@ -260,17 +259,6 @@ export async function searchThumbnails(query, options = {}) {
   const q = String(query || "").trim();
   if (!q) return { search_id: null, next_cursor: null, results: [] };
 
-  if (isMockMode()) {
-    try {
-      return normalizePayload(
-        await mockSearch(q, { ...options, limit: options.limit ?? config.defaultLimit }),
-      );
-    } catch (error) {
-      if (error?.name === "SearchExpiredError") throw new SearchExpiredError(error.message);
-      throw error;
-    }
-  }
-
   return request("/api/search", { q, ...pageParams(options) }, options.signal);
 }
 
@@ -281,17 +269,6 @@ export async function searchThumbnails(query, options = {}) {
 export async function searchSimilar(videoId, options = {}) {
   const id = String(videoId || "").trim();
   if (!id) return { search_id: null, next_cursor: null, results: [] };
-
-  if (isMockMode()) {
-    try {
-      return normalizePayload(
-        await mockSimilar(id, { ...options, limit: options.limit ?? config.defaultLimit }),
-      );
-    } catch (error) {
-      if (error?.name === "SearchExpiredError") throw new SearchExpiredError(error.message);
-      throw error;
-    }
-  }
 
   return request(
     "/api/similar",
@@ -306,17 +283,6 @@ export async function searchSimilar(videoId, options = {}) {
  */
 export async function searchByImage(file, options = {}) {
   if (!file) return { search_id: null, next_cursor: null, results: [] };
-
-  if (isMockMode()) {
-    try {
-      return normalizePayload(
-        await mockImageSearch(file, { ...options, limit: options.limit ?? config.defaultLimit }),
-      );
-    } catch (error) {
-      if (error?.name === "SearchExpiredError") throw new SearchExpiredError(error.message);
-      throw error;
-    }
-  }
 
   const params = pageParams({ ...options, cursor: undefined });
   const url = apiUrl("/api/search-image", params);
@@ -333,7 +299,7 @@ export async function searchByImage(file, options = {}) {
     });
   } catch (cause) {
     if (cause?.name === "AbortError") throw cause;
-    throw new SearchApiError("Could not reach the search API.", { cause });
+    throw new SearchApiError(API_NOT_RUNNING, { cause });
   }
 
   let payload = null;
@@ -365,17 +331,6 @@ export async function searchChannel(channelId, options = {}) {
     return { search_id: null, next_cursor: null, results: [], channel: null, channel_id: null };
   }
 
-  if (isMockMode()) {
-    try {
-      return normalizePayload(
-        await mockChannel(id, { ...options, limit: options.limit ?? config.defaultLimit }),
-      );
-    } catch (error) {
-      if (error?.name === "SearchExpiredError") throw new SearchExpiredError(error.message);
-      throw error;
-    }
-  }
-
   const params = {
     ...pageParams({ ...options, sort: options.sort || "newest", rerank: false }),
   };
@@ -386,21 +341,6 @@ export async function searchChannel(channelId, options = {}) {
 export async function searchByCursor(cursor, options = {}) {
   const next = String(cursor || "").trim();
   if (!next) return { search_id: null, next_cursor: null, results: [] };
-
-  if (isMockMode()) {
-    try {
-      return normalizePayload(
-        await mockSearch("", {
-          cursor: next,
-          limit: options.limit ?? config.defaultLimit,
-          signal: options.signal,
-        }),
-      );
-    } catch (error) {
-      if (error?.name === "SearchExpiredError") throw new SearchExpiredError(error.message);
-      throw error;
-    }
-  }
 
   return request(
     options.path || "/api/search",
