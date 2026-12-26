@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 
 from thumbnail_search.config import (
@@ -14,7 +15,18 @@ from thumbnail_search.config import (
 )
 
 
+def _configure_cli_logging() -> None:
+    """Show caption attempt lines on stderr for local runs and GitHub Actions."""
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        stream=sys.stderr,
+    )
+    logging.getLogger("thumbnail_search").setLevel(logging.INFO)
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_cli_logging()
     parser = argparse.ArgumentParser(description="YouTube thumbnail search backend")
     sub = parser.add_subparsers(dest="command", required=True)
 

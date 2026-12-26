@@ -21,7 +21,7 @@ from thumbnail_search.config import (
     MIN_VIDEOS_PER_CHANNEL,
     ensure_data_dirs,
 )
-from thumbnail_search.caption import describe_thumbnail, vision_status
+from thumbnail_search.caption import describe_thumbnail, log_caption_attempt, vision_status
 from thumbnail_search.dataset import load_video_metadata, sample_whole_channels
 from thumbnail_search.download import download_thumbnails
 from thumbnail_search.embed import get_embedder
@@ -118,14 +118,26 @@ def index_videos(
             curiosity_types: list[str] = []
             scroll_stoppers: list[str] = []
             if caption and caption_status.get("available"):
+                started = time.perf_counter()
                 try:
                     described = describe_thumbnail(path, video_id=video["video_id"])
                     caption_text = described.get("caption") or ""
                     labels = list(described.get("labels") or [])
                     curiosity_types = list(described.get("curiosity_types") or [])
                     scroll_stoppers = list(described.get("scroll_stoppers") or [])
-                except Exception:
+                except Exception as exc:
+                    log_caption_attempt(
+                        video["video_id"],
+                        time.perf_counter() - started,
+                        gemini_error=exc,
+                    )
                     caption_failures += 1
+                else:
+                    log_caption_attempt(
+                        video["video_id"],
+                        time.perf_counter() - started,
+                        empty_tags=_caption_returned_without_tags(described),
+                    )
             record = {
                 **video,
                 "ocr_text": ocr_text,
@@ -214,6 +226,15 @@ def row_needs_caption(row: dict[str, Any]) -> bool:
     return not (row.get("caption") and already_tagged)
 
 
+def _caption_returned_without_tags(described: dict[str, Any]) -> bool:
+    """True when Gemini returned a caption but neither tag list has a value.
+
+    This is not a caption failure. The row stays unfinished under `row_needs_caption`.
+    """
+    caption = str(described.get("caption") or "").strip()
+    return bool(caption) and not (described.get("curiosity_types") or described.get("scroll_stoppers"))
+
+
 def _caption_rows(video_ids: set[str] | None = None) -> list[dict[str, Any]]:
     from thumbnail_search.store import ensure_search_fields, open_table, table_exists
 
@@ -262,7 +283,7 @@ def caption_indexed_thumbnails(
     """
     if limit is not None and limit < 1:
         raise ValueError("limit must be at least 1")
-    from thumbnail_search.caption import describe_thumbnail, vision_status
+    from thumbnail_search.caption import describe_thumbnail, log_caption_attempt, vision_status
     from thumbnail_search.download import download_thumbnail, thumbnail_path
     from thumbnail_search.store import finalize_writes, table_exists, update_captions
 
@@ -324,21 +345,42 @@ def caption_indexed_thumbnails(
                 limit_reached = True
                 break
             attempted += 1
+            started = time.perf_counter()
             path = thumbnail_path(video_id)
             if not path.exists():
                 downloaded = download_thumbnail(video_id)
                 if downloaded is None:
+                    log_caption_attempt(
+                        video_id,
+                        time.perf_counter() - started,
+                        download_failed=True,
+                    )
                     failures += 1
                     continue
                 path = downloaded
             if not status.get("available"):
+                log_caption_attempt(
+                    video_id,
+                    time.perf_counter() - started,
+                    detail=str(status.get("reason") or "vision unavailable"),
+                )
                 skipped += 1
                 continue
             try:
                 described = describe_thumbnail(path, video_id=video_id, force=force)
-            except Exception:
+            except Exception as exc:
+                log_caption_attempt(
+                    video_id,
+                    time.perf_counter() - started,
+                    gemini_error=exc,
+                )
                 failures += 1
                 continue
+            log_caption_attempt(
+                video_id,
+                time.perf_counter() - started,
+                empty_tags=_caption_returned_without_tags(described),
+            )
             pending_updates.append(
                 {
                     "video_id": video_id,
@@ -496,6 +538,7 @@ def redo_reasoning_captions() -> dict[str, Any]:
         describe_thumbnail,
         is_reasoning_caption,
         list_reasoning_cache_ids,
+        log_caption_attempt,
         vision_status,
     )
     from thumbnail_search.download import download_thumbnail, thumbnail_path
@@ -510,8 +553,14 @@ def redo_reasoning_captions() -> dict[str, Any]:
     failures = 0
     pending_updates = []
     for video_id in sorted(bad_ids):
+        started = time.perf_counter()
         delete_cached_caption(video_id)
         if not status.get("available"):
+            log_caption_attempt(
+                video_id,
+                time.perf_counter() - started,
+                detail=str(status.get("reason") or "vision unavailable"),
+            )
             pending_updates.append(
                 {
                     "video_id": video_id,
@@ -527,12 +576,22 @@ def redo_reasoning_captions() -> dict[str, Any]:
         if not path.exists():
             downloaded = download_thumbnail(video_id)
             if downloaded is None:
+                log_caption_attempt(
+                    video_id,
+                    time.perf_counter() - started,
+                    download_failed=True,
+                )
                 failures += 1
                 continue
             path = downloaded
         try:
             described = describe_thumbnail(path, video_id=video_id, force=True)
-        except Exception:
+        except Exception as exc:
+            log_caption_attempt(
+                video_id,
+                time.perf_counter() - started,
+                gemini_error=exc,
+            )
             pending_updates.append(
                 {
                     "video_id": video_id,
@@ -544,6 +603,11 @@ def redo_reasoning_captions() -> dict[str, Any]:
             )
             failures += 1
             continue
+        log_caption_attempt(
+            video_id,
+            time.perf_counter() - started,
+            empty_tags=_caption_returned_without_tags(described),
+        )
         pending_updates.append(
             {
                 "video_id": video_id,
