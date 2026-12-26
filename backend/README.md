@@ -286,7 +286,9 @@ Defaults, both overridable:
 
 The update output reports favorite resolution, queued videos, kept outliers, and curiosity-type balance. If one curiosity type is missing from the newly kept non-favorite thumbnails, that type is listed as thin. If `GEMINI_API_KEY` is missing, the output says the type balance could not be checked.
 
-When `GEMINI_API_KEY` is available, the update also fills captions and tags for newly indexed thumbnails, then captions anything still missing. `--limit 500` indexes at most 500 new thumbnails and uses any leftover budget to caption missing rows. Overflow videos stay in the pending queue. Rows that already have captions are skipped, so a stopped run can resume.
+When `GEMINI_API_KEY` is available, `update-rss` also fills captions and tags for newly indexed thumbnails, then captions anything still missing. `--limit 500` indexes at most 500 new thumbnails and uses any leftover budget to caption missing rows. Overflow videos stay in the pending queue. Rows that already have captions are skipped, so a stopped run can resume.
+
+The cloud jobs split that work. `python -m thumbnail_search caption-previous --limit 500` captions up to 500 indexed thumbnails that still need captions and does not add new thumbnails. `python -m thumbnail_search add-thumbnails --limit 500` indexes up to 500 new uploads and captions only those new thumbnails. It does not caption the older uncaptioned backlog. Each command prints `added`, `captioned`, and `remaining`. If more than 500 remain, the run stops at 500 and reports how many are left.
 
 The daily update fills `is_short` for new uploads. A video is a Short only when `https://www.youtube.com/shorts/<video id>` resolves as a Short. Duration is not used, because Shorts can be up to 3 minutes and RSS rows store duration as empty.
 
@@ -313,9 +315,14 @@ bash backend/launchd/uninstall.sh
 
 The job runs `python -m thumbnail_search update-rss` every day at 09:00. If the Mac is asleep at that time, launchd runs the missed calendar job after the Mac wakes. Logs go to `data/update-rss.log`.
 
-### Daily cloud job on GitHub Actions
+### Cloud jobs on GitHub Actions
 
-`.github/workflows/thumbnail-search-daily.yml` is the cloud job. A run can be started manually with **Run workflow** (`workflow_dispatch`). Each run checks out this repository, reads credentials from GitHub secrets, and runs `python -m thumbnail_search update-rss --limit 500`. That command finds new thumbnails from tracked and favorite channels, indexes them, and captions anything still missing. Writes go to the existing R2 index named by `THUMBNAIL_LANCEDB_URI`. Captioning skips rows that already have captions, so a stopped run can resume on the next start. Each run is capped at 500 thumbnails. The GitHub runner does not keep the local pending-upload file between runs. Uploads still present in a channel RSS feed are rediscovered on the next run.
+Two cloud jobs write the same R2 index. Both can be started manually with **Run workflow** (`workflow_dispatch`). Neither job has a schedule. They share the concurrency group `thumbnail-r2-index-writer` with `cancel-in-progress: false`, so a second run waits until the first finishes.
+
+- **Caption previous thumbnails** (`.github/workflows/thumbnail-search-caption-previous.yml`) runs `python -m thumbnail_search caption-previous --limit 500`. It captions thumbnails already in the index that still need captions. It does not add new thumbnails.
+- **Add new thumbnails** (`.github/workflows/thumbnail-search-add-thumbnails.yml`) runs `python -m thumbnail_search add-thumbnails --limit 500`. It finds new thumbnails from tracked and favorite channels, indexes them, and captions those new thumbnails. It does not caption the older uncaptioned backlog.
+
+Each run checks out this repository, reads credentials from GitHub secrets, and writes to the existing R2 index named by `THUMBNAIL_LANCEDB_URI`. Captioning skips rows that already have captions, so a stopped run can resume on the next start. Each run is capped at 500 thumbnails. If more than 500 remain, the run stops at 500 and reports how many are left. Each job ends by reporting how many thumbnails were added, how many were captioned, and how many remain. The GitHub runner does not keep the local pending-upload file between runs. Uploads still present in a channel RSS feed are rediscovered on the next add run.
 
 Add these GitHub repository secrets before the first run. Do not commit the values, and do not print or log them:
 
@@ -327,7 +334,7 @@ Add these GitHub repository secrets before the first run. Do not commit the valu
 
 The workflow sets `R2_REGION=auto`. It fails if any of the five secrets is missing. Secret values are not echoed.
 
-The daily schedule is present only as a comment and stays off. Leave it off until the captioning run on Eshan's Mac finishes, because only one writer should touch the R2 index at a time. Do not start a manual cloud run while that Mac captioning job is still writing. GitHub scheduled workflows run only from the default branch (`main`), so daily runs start only after a merge Eshan approves, and only after the schedule is enabled.
+The daily schedule is present only as a comment and stays off. Leave it off until the captioning run on Eshan's Mac finishes, because only one writer should touch the R2 index at a time. Do not start a manual cloud run while that Mac captioning job is still writing, and do not start the two cloud jobs at the same time. GitHub scheduled workflows run only from the default branch (`main`), so daily runs start only after a merge Eshan approves, and only after a schedule is enabled.
 
 This job does not create Cloudflare resources. It uses the existing R2 index.
 

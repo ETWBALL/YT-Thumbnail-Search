@@ -158,20 +158,17 @@ def build_index(
     return summary
 
 
-def caption_indexed_thumbnails(force: bool = False, limit: int | None = None) -> dict[str, Any]:
-    """Fill captions, labels, curiosity types, and scroll stoppers on indexed rows.
+def row_needs_caption(row: dict[str, Any]) -> bool:
+    """True when an indexed row still needs a caption or tags."""
+    already_tagged = bool(row.get("curiosity_types") or row.get("scroll_stoppers"))
+    return not (row.get("caption") and already_tagged)
 
-    Does not rebuild embeddings or OCR. Without GEMINI_API_KEY the tag fields stay empty.
-    Rows that already have captions and tags are skipped, so a stopped run can resume.
-    `limit` caps how many unfinished rows this call will try.
-    """
-    if limit is not None and limit < 1:
-        raise ValueError("limit must be at least 1")
-    from thumbnail_search.caption import describe_thumbnail, vision_status
-    from thumbnail_search.download import download_thumbnail, thumbnail_path
-    from thumbnail_search.store import ensure_search_fields, finalize_writes, open_table, update_captions
 
-    status = vision_status()
+def _caption_rows(video_ids: set[str] | None = None) -> list[dict[str, Any]]:
+    from thumbnail_search.store import ensure_search_fields, open_table, table_exists
+
+    if not table_exists():
+        return []
     ensure_search_fields()
     table = open_table()
     rows = (
@@ -180,6 +177,59 @@ def caption_indexed_thumbnails(force: bool = False, limit: int | None = None) ->
         .limit(table.count_rows())
         .to_list()
     )
+    if video_ids is None:
+        return rows
+    allowed = set(video_ids)
+    return [row for row in rows if row.get("video_id") in allowed]
+
+
+def count_unfinished_captions(video_ids: set[str] | None = None) -> int:
+    """Count indexed thumbnails that still need a caption or tags."""
+    return sum(1 for row in _caption_rows(video_ids) if row_needs_caption(row))
+
+
+def count_captioned_rows(video_ids: set[str] | None = None) -> int:
+    """Count indexed thumbnails that already have a caption."""
+    return sum(1 for row in _caption_rows(video_ids) if row.get("caption"))
+
+
+def caption_indexed_thumbnails(
+    force: bool = False,
+    limit: int | None = None,
+    video_ids: set[str] | list[str] | None = None,
+) -> dict[str, Any]:
+    """Fill captions, labels, curiosity types, and scroll stoppers on indexed rows.
+
+    Does not rebuild embeddings or OCR. Without GEMINI_API_KEY the tag fields stay empty.
+    Rows that already have captions and tags are skipped, so a stopped run can resume.
+    `limit` caps how many unfinished rows this call will try.
+    `video_ids` restricts captioning to those indexed rows.
+    """
+    if limit is not None and limit < 1:
+        raise ValueError("limit must be at least 1")
+    from thumbnail_search.caption import describe_thumbnail, vision_status
+    from thumbnail_search.download import download_thumbnail, thumbnail_path
+    from thumbnail_search.store import finalize_writes, table_exists, update_captions
+
+    status = vision_status()
+    if not table_exists():
+        summary = stats()
+        summary.update(
+            {
+                "captioned_now": 0,
+                "tagged_now": 0,
+                "skipped": 0,
+                "caption_failures": 0,
+                "caption_limit": limit,
+                "caption_limit_reached": False,
+                "remaining": 0,
+                "vision": status,
+            }
+        )
+        return summary
+
+    allowed = None if video_ids is None else set(video_ids)
+    rows = _caption_rows(allowed)
     updated = 0
     skipped = 0
     failures = 0
@@ -202,8 +252,7 @@ def caption_indexed_thumbnails(force: bool = False, limit: int | None = None) ->
     try:
         for row in tqdm(rows, desc="Captioning thumbnails", unit="thumbnail"):
             video_id = row["video_id"]
-            already_tagged = bool(row.get("curiosity_types") or row.get("scroll_stoppers"))
-            if row.get("caption") and already_tagged and not force:
+            if not row_needs_caption(row) and not force:
                 skipped += 1
                 continue
             if limit is not None and attempted >= limit:
@@ -259,9 +308,62 @@ def caption_indexed_thumbnails(force: bool = False, limit: int | None = None) ->
             "caption_failures": failures,
             "caption_limit": limit,
             "caption_limit_reached": limit_reached,
+            "remaining": count_unfinished_captions(allowed),
             "vision": status,
         }
     )
+    return summary
+
+
+def _format_result_summary(action: str, added: int, captioned: int, remaining: int, remaining_label: str) -> str:
+    return f"{action}: added {added}, captioned {captioned}, remaining {remaining} {remaining_label}"
+
+
+def caption_previous_thumbnails(limit: int = 500) -> dict[str, Any]:
+    """Caption indexed thumbnails that still need captions. Does not add new thumbnails."""
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
+    from thumbnail_search.store import StorageConfigError, finalize_writes, refresh_table, table_exists
+
+    before = stats()
+    caption_summary = caption_indexed_thumbnails(limit=limit)
+    maintenance = None
+    storage_error = None
+    try:
+        if table_exists():
+            maintenance = finalize_writes(compact=True)
+            refresh_table()
+    except StorageConfigError as exc:
+        storage_error = str(exc)
+
+    remaining = count_unfinished_captions()
+    added = 0
+    captioned = int(caption_summary.get("captioned_now") or 0)
+    summary = stats()
+    summary.update(
+        {
+            "action": "caption-previous",
+            "added": added,
+            "captioned": captioned,
+            "remaining": remaining,
+            "remaining_kind": "uncaptioned thumbnails",
+            "run_limit": limit,
+            "thumbnails_before": before.get("thumbnails", 0),
+            "captioning": caption_summary,
+            "maintenance": maintenance,
+            "storage_error": storage_error,
+            "result_summary": _format_result_summary(
+                "Caption previous thumbnails",
+                added,
+                captioned,
+                remaining,
+                "uncaptioned thumbnails",
+            ),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    if storage_error:
+        raise StorageConfigError(storage_error)
     return summary
 
 

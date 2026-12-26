@@ -49,6 +49,28 @@ def main(argv: list[str] | None = None) -> int:
         help="Index and caption at most this many thumbnails this run",
     )
 
+    add_parser = sub.add_parser(
+        "add-thumbnails",
+        help="Index new uploads and caption only those new thumbnails",
+    )
+    add_parser.add_argument(
+        "--limit",
+        type=int,
+        default=500,
+        help="Add and caption at most this many new thumbnails this run",
+    )
+
+    caption_previous_parser = sub.add_parser(
+        "caption-previous",
+        help="Caption indexed thumbnails that still need captions without adding new thumbnails",
+    )
+    caption_previous_parser.add_argument(
+        "--limit",
+        type=int,
+        default=500,
+        help="Caption at most this many unfinished thumbnails this run",
+    )
+
     shorts_parser = sub.add_parser(
         "backfill-shorts",
         help="Fill is_short on existing rows after captioning finishes. Does not rebuild the index.",
@@ -130,7 +152,42 @@ def main(argv: list[str] | None = None) -> int:
             run_rss_loop(args.interval_hours, limit=args.limit)
             return 0
         try:
-            print(json.dumps(update_from_rss(limit=args.limit), indent=2))
+            summary = update_from_rss(limit=args.limit)
+            print(json.dumps(summary, indent=2))
+            if summary.get("result_summary"):
+                print(summary["result_summary"])
+        except Exception as exc:
+            from thumbnail_search.store import StorageConfigError
+
+            if isinstance(exc, StorageConfigError):
+                print(str(exc), file=sys.stderr)
+                return 2
+            raise
+        return 0
+
+    if args.command == "add-thumbnails":
+        from thumbnail_search.rss import add_new_thumbnails
+
+        try:
+            summary = add_new_thumbnails(limit=args.limit)
+            print(json.dumps(summary, indent=2))
+            print(summary["result_summary"])
+        except Exception as exc:
+            from thumbnail_search.store import StorageConfigError
+
+            if isinstance(exc, StorageConfigError):
+                print(str(exc), file=sys.stderr)
+                return 2
+            raise
+        return 0
+
+    if args.command == "caption-previous":
+        from thumbnail_search.pipeline import caption_previous_thumbnails
+
+        try:
+            summary = caption_previous_thumbnails(limit=args.limit)
+            print(json.dumps(summary, indent=2))
+            print(summary["result_summary"])
         except Exception as exc:
             from thumbnail_search.store import StorageConfigError
 

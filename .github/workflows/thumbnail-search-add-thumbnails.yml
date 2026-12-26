@@ -1,4 +1,4 @@
-name: Thumbnail search daily update
+name: Add new thumbnails
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  update:
+  add:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
@@ -67,5 +67,5 @@ jobs:
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
 
-      - name: Find, index, and caption up to 500 thumbnails
-        run: python -m thumbnail_search update-rss --limit 500
+      - name: Add and caption up to 500 new thumbnails
+        run: python -m thumbnail_search add-thumbnails --limit 500
