@@ -57,7 +57,15 @@ def index_videos(
     videos: list[dict[str, Any]],
     overwrite: bool = False,
     deadline: float | None = None,
+    *,
+    caption: bool = True,
 ) -> dict[str, Any]:
+    """Download, embed, OCR, and write thumbnails.
+
+    When ``caption`` is True (default), and vision is available, each new row is
+    captioned and tagged during indexing. Pass ``caption=False`` to leave new
+    rows uncaptioned so a later caption job can fill them.
+    """
     ensure_data_dirs()
     already = set() if overwrite else existing_video_ids()
     pending = [video for video in videos if video["video_id"] not in already]
@@ -105,14 +113,14 @@ def index_videos(
             except Exception:
                 ocr_text = ""
                 failed += 1
-            caption = ""
+            caption_text = ""
             labels: list[str] = []
             curiosity_types: list[str] = []
             scroll_stoppers: list[str] = []
-            if caption_status.get("available"):
+            if caption and caption_status.get("available"):
                 try:
                     described = describe_thumbnail(path, video_id=video["video_id"])
-                    caption = described.get("caption") or ""
+                    caption_text = described.get("caption") or ""
                     labels = list(described.get("labels") or [])
                     curiosity_types = list(described.get("curiosity_types") or [])
                     scroll_stoppers = list(described.get("scroll_stoppers") or [])
@@ -121,7 +129,7 @@ def index_videos(
             record = {
                 **video,
                 "ocr_text": ocr_text,
-                "caption": caption,
+                "caption": caption_text,
                 "labels": labels,
                 "curiosity_types": curiosity_types,
                 "scroll_stoppers": scroll_stoppers,

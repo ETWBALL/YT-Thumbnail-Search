@@ -40,8 +40,9 @@ def test_update_rss_limit_defers_overflow_and_caps_captioning(monkeypatch):
         {"video_id": "c", "title": "c", "channel": "fav", "channel_id": "fav", "views": 10, "upload_date": "20240101", "thumbnail_url": "x"},
     ]
 
-    def fake_index(videos, overwrite=False, deadline=None):
+    def fake_index(videos, overwrite=False, deadline=None, caption=True):
         indexed["ids"] = [video["video_id"] for video in videos]
+        indexed["caption"] = caption
         return {"indexed_now": 2}
 
     def fake_caption(force: bool = False, limit: int | None = None):
@@ -61,7 +62,6 @@ def test_update_rss_limit_defers_overflow_and_caps_captioning(monkeypatch):
     monkeypatch.setattr("thumbnail_search.rss.table_exists", lambda: False)
     monkeypatch.setattr("thumbnail_search.rss.stats", lambda: {"videos": 2})
     monkeypatch.setattr("thumbnail_search.rss.count_unfinished_captions", lambda video_ids=None: 0)
-    monkeypatch.setattr("thumbnail_search.rss.count_captioned_rows", lambda video_ids=None: 0)
 
     summary = update_from_rss(channel_ids=["fav"], limit=2)
 
@@ -87,7 +87,7 @@ def test_update_rss_limit_captions_with_leftover_budget(monkeypatch):
     monkeypatch.setattr("thumbnail_search.rss.fetch_channel_videos", lambda channel_id: [])
     monkeypatch.setattr(
         "thumbnail_search.rss.index_videos",
-        lambda videos, overwrite=False, deadline=None: {"indexed_now": 1},
+        lambda videos, overwrite=False, deadline=None, caption=True: {"indexed_now": 1},
     )
     monkeypatch.setattr("thumbnail_search.rss.vision_available", lambda: True)
     monkeypatch.setattr(
@@ -98,7 +98,6 @@ def test_update_rss_limit_captions_with_leftover_budget(monkeypatch):
     monkeypatch.setattr("thumbnail_search.rss.table_exists", lambda: False)
     monkeypatch.setattr("thumbnail_search.rss.stats", lambda: {"videos": 1})
     monkeypatch.setattr("thumbnail_search.rss.count_unfinished_captions", lambda video_ids=None: 0)
-    monkeypatch.setattr("thumbnail_search.rss.count_captioned_rows", lambda video_ids=None: 1)
 
     summary = update_from_rss(channel_ids=["fav"], limit=5)
 

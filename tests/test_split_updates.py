@@ -112,10 +112,11 @@ def _favorite_videos():
 def _patch_add_run(monkeypatch, known, caption_calls, indexed, videos=None):
     videos = videos or _favorite_videos()
 
-    def fake_index(batch, overwrite=False, deadline=None):
+    def fake_index(batch, overwrite=False, deadline=None, caption=True):
         ids = [video["video_id"] for video in batch if video["video_id"] not in known]
         known.update(ids)
         indexed["ids"] = ids
+        indexed["caption"] = caption
         return {"indexed_now": len(ids)}
 
     def fake_caption(force: bool = False, limit: int | None = None, video_ids=None, deadline=None):
@@ -140,16 +141,12 @@ def _patch_add_run(monkeypatch, known, caption_calls, indexed, videos=None):
     monkeypatch.setattr("thumbnail_search.rss.table_exists", lambda: False)
     monkeypatch.setattr("thumbnail_search.rss.stats", lambda: {"videos": len(known), "thumbnails": len(known)})
     monkeypatch.setattr(
-        "thumbnail_search.rss.count_captioned_rows",
-        lambda video_ids=None: len(set(video_ids or [])),
-    )
-    monkeypatch.setattr(
         "thumbnail_search.rss.count_unfinished_captions",
-        lambda video_ids=None: 0 if video_ids is not None else 4,
+        lambda video_ids=None: len(set(video_ids or [])) if video_ids is not None else 4,
     )
 
 
-def test_add_thumbnails_indexes_new_uploads_and_does_not_caption_old_backlog(monkeypatch):
+def test_add_thumbnails_indexes_new_uploads_without_captioning(monkeypatch):
     known = {"old1", "old2"}
     caption_calls: list[dict] = []
     indexed: dict = {}
@@ -158,18 +155,19 @@ def test_add_thumbnails_indexes_new_uploads_and_does_not_caption_old_backlog(mon
     summary = add_new_thumbnails(channel_ids=["fav"], limit=2)
 
     assert indexed["ids"] == ["a", "b"]
-    assert caption_calls == [{"limit": None, "video_ids": {"a", "b"}}]
+    assert indexed["caption"] is False
+    assert caption_calls == []
     assert summary["action"] == "add-new"
     assert summary["added"] == 2
-    assert summary["captioned"] == 2
+    assert summary["captioned"] == 0
     assert summary["remaining"] == 1
     assert summary["deferred_by_limit"] == 1
     assert summary["caption_new_only"] is True
-    assert "old1" not in caption_calls[0]["video_ids"]
-    assert summary["result_summary"] == "Add new thumbnails: added 2, captioned 2, remaining 1 new uploads"
+    assert summary["captioning"] is None
+    assert summary["result_summary"] == "Add new thumbnails: added 2, remaining 1 new uploads"
 
 
-def test_add_thumbnails_does_not_use_leftover_budget_for_old_captions(monkeypatch):
+def test_add_thumbnails_does_not_caption_after_indexing(monkeypatch):
     known = {"old1"}
     caption_calls: list[dict] = []
     indexed: dict = {}
@@ -178,11 +176,93 @@ def test_add_thumbnails_does_not_use_leftover_budget_for_old_captions(monkeypatc
     summary = add_new_thumbnails(channel_ids=["fav"], limit=5)
 
     assert indexed["ids"] == ["a"]
-    assert caption_calls == [{"limit": None, "video_ids": {"a"}}]
+    assert indexed["caption"] is False
+    assert caption_calls == []
     assert summary["added"] == 1
-    assert summary["captioned"] == 1
+    assert summary["captioned"] == 0
     assert summary["remaining"] == 0
-    assert summary["result_summary"] == "Add new thumbnails: added 1, captioned 1, remaining 0 new uploads"
+    assert summary["result_summary"] == "Add new thumbnails: added 1, remaining 0 new uploads"
+
+
+def test_add_thumbnails_default_limit_is_500():
+    from thumbnail_search.config import ADD_THUMBNAILS_LIMIT
+
+    assert ADD_THUMBNAILS_LIMIT == 500
+
+
+def test_index_videos_caption_false_leaves_rows_uncaptioned(caption_store, monkeypatch):
+    describe_calls: list[str] = []
+    data_dir = config.DATA_DIR
+    thumb_dir = config.THUMBNAIL_DIR
+    fresh = thumb_dir / "fresh.jpg"
+    fresh.write_bytes(b"jpeg")
+
+    monkeypatch.setattr("thumbnail_search.pipeline.CHANNELS_PATH", data_dir / "tracked_channels.json")
+    monkeypatch.setattr("thumbnail_search.pipeline.MANIFEST_PATH", data_dir / "index_manifest.json")
+    monkeypatch.setattr(
+        "thumbnail_search.pipeline.download_thumbnails",
+        lambda video_ids: {"fresh": fresh},
+    )
+
+    class FakeEmbedder:
+        def embed_images(self, paths):
+            return np.asarray([_embedding(99)], dtype=np.float32)
+
+    class FakeOCR:
+        def read(self, path):
+            return ""
+
+    def fake_describe(path, video_id: str, force: bool = False):
+        describe_calls.append(video_id)
+        return {
+            "caption": "should not be written",
+            "labels": ["chart"],
+            "curiosity_types": ["story"],
+            "scroll_stoppers": ["face"],
+        }
+
+    monkeypatch.setattr("thumbnail_search.pipeline.get_embedder", lambda: FakeEmbedder())
+    monkeypatch.setattr("thumbnail_search.pipeline.get_ocr", lambda: FakeOCR())
+    monkeypatch.setattr(
+        "thumbnail_search.pipeline.vision_status",
+        lambda: {"available": True, "provider": "gemini", "model": "gemma-4-26b-a4b-it"},
+    )
+    monkeypatch.setattr("thumbnail_search.pipeline.describe_thumbnail", fake_describe)
+    monkeypatch.setattr("thumbnail_search.pipeline.fill_is_short_flags", lambda videos: None)
+    monkeypatch.setattr("thumbnail_search.pipeline.compute_outlier_scores", lambda videos: {"fresh": 1.0})
+    monkeypatch.setattr("thumbnail_search.pipeline.KEEP_THUMBNAILS", True)
+    monkeypatch.setattr("thumbnail_search.pipeline.finalize_writes", lambda compact=False: None)
+
+    from thumbnail_search.pipeline import index_videos
+
+    summary = index_videos(
+        [
+            {
+                "video_id": "fresh",
+                "title": "fresh",
+                "channel": "channel",
+                "channel_id": "UC123",
+                "views": 10,
+                "upload_date": "20240101",
+                "duration": None,
+                "language": "en",
+                "category": "1",
+                "subscriber_count": 10,
+                "thumbnail_url": "https://i.ytimg.com/vi/fresh/hqdefault.jpg",
+                "source": "rss",
+            }
+        ],
+        overwrite=False,
+        caption=False,
+    )
+    stored = fetch_videos(["fresh"])["fresh"]
+
+    assert summary["indexed_now"] == 1
+    assert describe_calls == []
+    assert stored["caption"] == ""
+    assert stored["labels"] == []
+    assert stored["curiosity_types"] == []
+    assert stored["scroll_stoppers"] == []
 
 
 def test_update_rss_still_captions_old_backlog_with_leftover_budget(monkeypatch):
@@ -193,6 +273,7 @@ def test_update_rss_still_captions_old_backlog_with_leftover_budget(monkeypatch)
 
     summary = update_from_rss(channel_ids=["fav"], limit=5)
 
+    assert indexed["caption"] is True
     assert caption_calls == [{"limit": 4, "video_ids": None}]
     assert summary["caption_new_only"] is False
 
@@ -632,11 +713,13 @@ def test_split_workflows_are_manual_share_concurrency_and_keep_the_cap():
     assert "name: Add new thumbnails" in add
     assert "caption-uncaptioned" not in caption
     assert "caption-previous" not in "\n".join(_active_lines(uncaptioned))
+    assert "- name: Add up to 500 new thumbnails" in add
+    assert "Add and caption" not in add
 
     for text, command in (
         (caption, "python -m thumbnail_search caption-previous --limit 400"),
         (uncaptioned, "python -m thumbnail_search caption-uncaptioned --limit 400"),
-        (add, "python -m thumbnail_search add-thumbnails --limit 400"),
+        (add, "python -m thumbnail_search add-thumbnails --limit 500"),
     ):
         active = "\n".join(_active_lines(text))
         assert "workflow_dispatch:" in active
@@ -648,4 +731,9 @@ def test_split_workflows_are_manual_share_concurrency_and_keep_the_cap():
         assert 'THUMBNAIL_JOB_SAVE_RESERVE_SECONDS: "1200"' in active
         assert command in active
         assert "update-rss" not in active
-        assert "--limit 500" not in active
+
+    caption_active = "\n".join(_active_lines(caption))
+    uncaptioned_active = "\n".join(_active_lines(uncaptioned))
+    assert "--limit 500" not in caption_active
+    assert "--limit 500" not in uncaptioned_active
+    assert "--limit 400" not in "\n".join(_active_lines(add))
