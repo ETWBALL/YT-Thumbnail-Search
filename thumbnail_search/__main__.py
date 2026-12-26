@@ -69,13 +69,30 @@ def main(argv: list[str] | None = None) -> int:
 
     caption_previous_parser = sub.add_parser(
         "caption-previous",
-        help="Caption indexed thumbnails that still need captions without adding new thumbnails",
+        help=(
+            "Scan every indexed thumbnail and caption rows that still need a caption "
+            "or tags, without adding new thumbnails"
+        ),
     )
     caption_previous_parser.add_argument(
         "--limit",
         type=int,
         default=CAPTION_PREVIOUS_LIMIT,
         help="Caption at most this many unfinished thumbnails this run",
+    )
+
+    caption_uncaptioned_parser = sub.add_parser(
+        "caption-uncaptioned",
+        help=(
+            "Caption only indexed thumbnails that are not fully captioned. "
+            "Skips rows that already have a caption and tags. Does not add new thumbnails."
+        ),
+    )
+    caption_uncaptioned_parser.add_argument(
+        "--limit",
+        type=int,
+        default=CAPTION_PREVIOUS_LIMIT,
+        help="Caption at most this many not-fully-captioned thumbnails this run",
     )
 
     shorts_parser = sub.add_parser(
@@ -203,6 +220,22 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             summary = caption_previous_thumbnails(limit=args.limit)
+            print(json.dumps(summary, indent=2))
+            print(summary["result_summary"])
+        except Exception as exc:
+            from thumbnail_search.store import StorageConfigError
+
+            if isinstance(exc, StorageConfigError):
+                print(str(exc), file=sys.stderr)
+                return 2
+            raise
+        return 0
+
+    if args.command == "caption-uncaptioned":
+        from thumbnail_search.pipeline import caption_uncaptioned_thumbnails
+
+        try:
+            summary = caption_uncaptioned_thumbnails(limit=args.limit)
             print(json.dumps(summary, indent=2))
             print(summary["result_summary"])
         except Exception as exc:

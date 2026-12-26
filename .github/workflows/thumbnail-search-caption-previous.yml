@@ -1,5 +1,9 @@
 name: Caption previous thumbnails
 
+# All-thumbnails pass. The progress bar walks every indexed row. Rows that
+# already have a caption and tags are skipped. A caption that is missing both
+# curiosity tags and scroll-stopper tags is sent through captioning again.
+
 on:
   workflow_dispatch:
   # Daily schedule stays off until the captioning run on Eshan's Mac finishes.
@@ -72,5 +76,5 @@ jobs:
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
 
-      - name: Caption up to 400 previous thumbnails
+      - name: Scan all indexed thumbnails and caption up to 400 that still need a caption or tags
         run: python -m thumbnail_search caption-previous --limit 400
