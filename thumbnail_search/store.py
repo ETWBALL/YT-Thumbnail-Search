@@ -402,6 +402,22 @@ def existing_video_ids(table=None) -> set[str]:
     return {row["video_id"] for row in rows}
 
 
+def delete_video_ids(video_ids: list[str] | set[str], *, batch_size: int = 200) -> int:
+    """Delete rows by video_id. Returns how many ids were requested for deletion."""
+    ids = [video_id for video_id in dict.fromkeys(video_ids) if video_id]
+    if not ids:
+        return 0
+    if not table_exists():
+        return 0
+    table = open_table()
+    for start in range(0, len(ids), batch_size):
+        batch = ids[start : start + batch_size]
+        quoted = ", ".join("'" + video_id.replace("'", "''") + "'" for video_id in batch)
+        table.delete(f"video_id IN ({quoted})")
+    refresh_table()
+    return len(ids)
+
+
 def _normalize_row(row: dict[str, Any]) -> dict[str, Any]:
     item = dict(row)
     labels = item.get("labels")

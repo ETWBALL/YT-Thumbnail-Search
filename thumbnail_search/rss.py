@@ -16,8 +16,9 @@ from thumbnail_search.config import (
     RSS_INTERVAL_HOURS,
     VIEW_SETTLE_DAYS,
 )
-from thumbnail_search.favorites import resolve_favorites
+from thumbnail_search.favorites import parse_favorites, resolve_favorites
 from thumbnail_search.config import ADD_THUMBNAILS_LIMIT
+from thumbnail_search.language import favorite_name_keys, filter_english_videos
 from thumbnail_search.pipeline import (
     caption_indexed_thumbnails,
     count_captioned_rows,
@@ -129,7 +130,8 @@ def _enrich(video: dict[str, Any], existing_channel: list[dict[str, Any]]) -> di
         (row.get("subscriber_count") for row in existing_channel if row.get("subscriber_count") is not None),
         None,
     )
-    video["language"] = next((row.get("language") for row in existing_channel if row.get("language")), None)
+    if not video.get("language"):
+        video["language"] = next((row.get("language") for row in existing_channel if row.get("language")), None)
     video["category"] = next((row.get("category") for row in existing_channel if row.get("category")), None)
     return video
 
@@ -148,12 +150,18 @@ def update_from_rss(
         raise ValueError("limit must be at least 1")
     favorites = resolve_favorites()
     favorite_ids = set(favorites.get("channel_ids") or [])
+    favorite_names = favorite_name_keys(parse_favorites())
+    for item in favorites.get("resolved") or []:
+        title = (item.get("title") or "").strip()
+        if title:
+            favorite_names.add(title.lower())
     tracked = list(dict.fromkeys((channel_ids or load_tracked_channels()) + list(favorite_ids)))
     known = existing_video_ids()
     pending = load_pending()
     pending_ids = {row["video_id"] for row in pending}
     feed_errors: list[dict[str, str]] = []
     feeds: dict[str, list[dict[str, Any]]] = {}
+    skipped_non_english = 0
 
     for channel_id in tracked:
         try:
@@ -167,25 +175,54 @@ def update_from_rss(
     for channel_id, feed_videos in feeds.items():
         existing_channel = fetch_channel_videos(channel_id) if known else []
         enriched = [_enrich(video, existing_channel) for video in feed_videos]
-        for video in enriched:
+        filtered = filter_english_videos(
+            enriched,
+            existing_channel,
+            favorite_ids=favorite_ids,
+            favorite_names=favorite_names,
+        )
+        skipped_non_english += max(0, len(enriched) - len(filtered))
+        for video in filtered:
             latest_by_id[video["video_id"]] = video
-        favorite_new.extend(favorite_uploads_to_keep(enriched, favorite_ids, known))
-        newly_queued.extend(other_uploads_to_queue(enriched, favorite_ids, known, pending_ids))
+        favorite_new.extend(favorite_uploads_to_keep(filtered, favorite_ids, known))
+        newly_queued.extend(other_uploads_to_queue(filtered, favorite_ids, known, pending_ids))
 
     for video in newly_queued:
         pending.append(video)
         pending_ids.add(video["video_id"])
 
-    refreshed_pending = []
+    pending_by_channel: dict[str, list[dict[str, Any]]] = {}
     for video in pending:
         latest = latest_by_id.get(video["video_id"])
         if latest:
-            video = {**video, "views": latest.get("views", video.get("views")), "title": latest.get("title") or video.get("title")}
-        refreshed_pending.append(video)
+            video = {
+                **video,
+                "views": latest.get("views", video.get("views")),
+                "title": latest.get("title") or video.get("title"),
+                "language": latest.get("language", video.get("language")),
+            }
+        pending_by_channel.setdefault(video["channel_id"], []).append(video)
+
+    refreshed_pending: list[dict[str, Any]] = []
+    channel_cache: dict[str, list[dict[str, Any]]] = {}
+    for channel_id, channel_pending in pending_by_channel.items():
+        if known and channel_id not in channel_cache:
+            channel_cache[channel_id] = fetch_channel_videos(channel_id)
+        existing_channel = channel_cache.get(channel_id, [])
+        filtered_pending = filter_english_videos(
+            channel_pending,
+            existing_channel,
+            favorite_ids=favorite_ids,
+            favorite_names=favorite_names,
+        )
+        skipped_non_english += max(0, len(channel_pending) - len(filtered_pending))
+        refreshed_pending.extend(filtered_pending)
 
     channel_context: list[dict[str, Any]] = []
     for channel_id in {video["channel_id"] for video in refreshed_pending}:
-        channel_context.extend(fetch_channel_videos(channel_id))
+        if channel_id not in channel_cache:
+            channel_cache[channel_id] = fetch_channel_videos(channel_id) if known else []
+        channel_context.extend(channel_cache[channel_id])
     keep, waiting, rejected = select_settled_outliers(
         refreshed_pending,
         channel_context,
@@ -319,6 +356,7 @@ def update_from_rss(
             "captioning": caption_summary,
             "curiosity_balance": type_report,
             "feed_errors": feed_errors,
+            "skipped_non_english": skipped_non_english,
             "maintenance": maintenance,
             "storage_error": storage_error,
             "result_summary": _result_summary(action_name, added, captioned, remaining, remaining_kind),
