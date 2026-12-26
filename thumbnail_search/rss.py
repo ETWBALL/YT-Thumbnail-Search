@@ -21,7 +21,6 @@ from thumbnail_search.config import ADD_THUMBNAILS_LIMIT
 from thumbnail_search.language import favorite_name_keys, filter_english_videos
 from thumbnail_search.pipeline import (
     caption_indexed_thumbnails,
-    count_captioned_rows,
     count_unfinished_captions,
     index_videos,
     job_deadline_epoch,
@@ -140,6 +139,10 @@ def _result_summary(action: str, added: int, captioned: int, remaining: int, rem
     return f"{action}: added {added}, captioned {captioned}, remaining {remaining} {remaining_label}"
 
 
+def _add_result_summary(added: int, remaining: int) -> str:
+    return f"Add new thumbnails: added {added}, remaining {remaining} new uploads"
+
+
 def update_from_rss(
     channel_ids: list[str] | None = None,
     limit: int | None = None,
@@ -249,7 +252,13 @@ def update_from_rss(
         context: list[dict[str, Any]] = []
         for channel_id in {video["channel_id"] for video in to_index}:
             context.extend(fetch_channel_videos(channel_id))
-        indexed = index_videos(context + to_index, overwrite=False, deadline=job_deadline_epoch())
+        # add-thumbnails (caption_new_only) indexes without captioning; caption jobs fill later.
+        indexed = index_videos(
+            context + to_index,
+            overwrite=False,
+            deadline=job_deadline_epoch(),
+            caption=not caption_new_only,
+        )
 
     deferred_for_time_ids = set(indexed.get("deferred_for_time") or [])
     if deferred_for_time_ids:
@@ -265,18 +274,8 @@ def update_from_rss(
     )
     caption_summary = None
     if caption_new_only:
-        if vision_available() and newly_indexed_ids:
-            caption_summary = caption_indexed_thumbnails(video_ids=newly_indexed_ids)
-        else:
-            caption_summary = {
-                "captioned_now": 0,
-                "tagged_now": 0,
-                "skipped": 0,
-                "caption_failures": 0,
-                "caption_limit": None,
-                "caption_limit_reached": False,
-                "remaining": count_unfinished_captions(newly_indexed_ids) if newly_indexed_ids else 0,
-            }
+        # Index only. Leave new rows uncaptioned for caption-uncaptioned / caption-previous.
+        caption_summary = None
     elif vision_available():
         indexed_now = indexed.get("indexed_now", 0)
         caption_limit = None if limit is None else max(0, limit - indexed_now)
@@ -313,20 +312,20 @@ def update_from_rss(
     added = int(indexed.get("indexed_now", 0) or 0)
     remaining_uncaptioned_new = 0
     if caption_new_only:
-        captioned = count_captioned_rows(newly_indexed_ids) if newly_indexed_ids else 0
+        captioned = 0
         remaining_uncaptioned_new = (
             count_unfinished_captions(newly_indexed_ids) if newly_indexed_ids else 0
         )
         remaining = len(deferred_by_limit) + len(deferred_for_time_ids)
         remaining_kind = "new uploads"
-        action_name = "Add new thumbnails"
         action = "add-new"
+        result_summary = _add_result_summary(added, remaining)
     else:
         captioned = int((caption_summary or {}).get("captioned_now") or 0)
         remaining = count_unfinished_captions()
         remaining_kind = "uncaptioned thumbnails"
-        action_name = "Update thumbnails"
         action = "update-rss"
+        result_summary = _result_summary("Update thumbnails", added, captioned, remaining, remaining_kind)
 
     summary = stats()
     summary.update(
@@ -359,7 +358,7 @@ def update_from_rss(
             "skipped_non_english": skipped_non_english,
             "maintenance": maintenance,
             "storage_error": storage_error,
-            "result_summary": _result_summary(action_name, added, captioned, remaining, remaining_kind),
+            "result_summary": result_summary,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
     )
@@ -369,7 +368,12 @@ def update_from_rss(
 
 
 def add_new_thumbnails(channel_ids: list[str] | None = None, limit: int = ADD_THUMBNAILS_LIMIT) -> dict[str, Any]:
-    """Index new uploads and caption only those new thumbnails."""
+    """Find and index new uploads without captioning them.
+
+    Newly indexed rows stay uncaptioned (empty caption and tags). Captioning is
+    left to caption-uncaptioned / caption-previous. Does not change the
+    pending-upload queue used for view settle.
+    """
     return update_from_rss(channel_ids=channel_ids, limit=limit, caption_new_only=True)
 
 

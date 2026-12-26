@@ -72,5 +72,5 @@ jobs:
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
 
-      - name: Add and caption up to 400 new thumbnails
-        run: python -m thumbnail_search add-thumbnails --limit 400
+      - name: Add up to 500 new thumbnails
+        run: python -m thumbnail_search add-thumbnails --limit 500

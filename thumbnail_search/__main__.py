@@ -70,13 +70,13 @@ def main(argv: list[str] | None = None) -> int:
 
     add_parser = sub.add_parser(
         "add-thumbnails",
-        help="Index new uploads and caption only those new thumbnails",
+        help="Find and index new uploads without captioning them",
     )
     add_parser.add_argument(
         "--limit",
         type=int,
         default=ADD_THUMBNAILS_LIMIT,
-        help="Add and caption at most this many new thumbnails this run",
+        help="Index at most this many new thumbnails this run",
     )
 
     caption_previous_parser = sub.add_parser(
