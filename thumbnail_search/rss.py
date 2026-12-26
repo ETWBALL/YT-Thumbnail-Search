@@ -17,11 +17,13 @@ from thumbnail_search.config import (
     VIEW_SETTLE_DAYS,
 )
 from thumbnail_search.favorites import resolve_favorites
+from thumbnail_search.config import ADD_THUMBNAILS_LIMIT
 from thumbnail_search.pipeline import (
     caption_indexed_thumbnails,
     count_captioned_rows,
     count_unfinished_captions,
     index_videos,
+    job_deadline_epoch,
 )
 from thumbnail_search.store import (
     StorageConfigError,
@@ -210,9 +212,20 @@ def update_from_rss(
         context: list[dict[str, Any]] = []
         for channel_id in {video["channel_id"] for video in to_index}:
             context.extend(fetch_channel_videos(channel_id))
-        indexed = index_videos(context + to_index, overwrite=False)
+        indexed = index_videos(context + to_index, overwrite=False, deadline=job_deadline_epoch())
 
-    newly_indexed_ids = (existing_video_ids() | {video["video_id"] for video in to_index}) - known_before
+    deferred_for_time_ids = set(indexed.get("deferred_for_time") or [])
+    if deferred_for_time_ids:
+        waiting_ids = {video["video_id"] for video in waiting}
+        for video in to_index:
+            if video["video_id"] in deferred_for_time_ids and video["video_id"] not in waiting_ids:
+                waiting.append(video)
+                waiting_ids.add(video["video_id"])
+        save_pending(waiting)
+
+    newly_indexed_ids = (
+        (existing_video_ids() | {video["video_id"] for video in to_index}) - known_before - deferred_for_time_ids
+    )
     caption_summary = None
     if caption_new_only:
         if vision_available() and newly_indexed_ids:
@@ -267,7 +280,7 @@ def update_from_rss(
         remaining_uncaptioned_new = (
             count_unfinished_captions(newly_indexed_ids) if newly_indexed_ids else 0
         )
-        remaining = len(deferred_by_limit)
+        remaining = len(deferred_by_limit) + len(deferred_for_time_ids)
         remaining_kind = "new uploads"
         action_name = "Add new thumbnails"
         action = "add-new"
@@ -298,6 +311,8 @@ def update_from_rss(
             "remaining_kind": remaining_kind,
             "remaining_uncaptioned_new": remaining_uncaptioned_new,
             "deferred_by_limit": len(deferred_by_limit),
+            "deferred_for_time": len(deferred_for_time_ids),
+            "stopped_for_time": bool(indexed.get("stopped_for_time") or (caption_summary or {}).get("stopped_for_time")),
             "run_limit": limit,
             "caption_new_only": caption_new_only,
             "newly_indexed": len(newly_indexed_ids),
@@ -315,7 +330,7 @@ def update_from_rss(
     return summary
 
 
-def add_new_thumbnails(channel_ids: list[str] | None = None, limit: int = 500) -> dict[str, Any]:
+def add_new_thumbnails(channel_ids: list[str] | None = None, limit: int = ADD_THUMBNAILS_LIMIT) -> dict[str, Any]:
     """Index new uploads and caption only those new thumbnails."""
     return update_from_rss(channel_ids=channel_ids, limit=limit, caption_new_only=True)
 

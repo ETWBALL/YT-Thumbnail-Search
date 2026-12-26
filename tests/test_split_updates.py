@@ -107,13 +107,13 @@ def _favorite_videos():
 def _patch_add_run(monkeypatch, known, caption_calls, indexed, videos=None):
     videos = videos or _favorite_videos()
 
-    def fake_index(batch, overwrite=False):
+    def fake_index(batch, overwrite=False, deadline=None):
         ids = [video["video_id"] for video in batch if video["video_id"] not in known]
         known.update(ids)
         indexed["ids"] = ids
         return {"indexed_now": len(ids)}
 
-    def fake_caption(force: bool = False, limit: int | None = None, video_ids=None):
+    def fake_caption(force: bool = False, limit: int | None = None, video_ids=None, deadline=None):
         caption_calls.append(
             {
                 "limit": limit,
@@ -204,11 +204,14 @@ def test_caption_previous_does_not_add_thumbnails(monkeypatch):
         rss_called["called"] = True
         raise AssertionError("caption-previous must not fetch RSS uploads")
 
-    monkeypatch.setattr("thumbnail_search.pipeline.caption_indexed_thumbnails", lambda limit=None: {
-        "captioned_now": 3,
-        "caption_limit": limit,
-        "remaining": 2,
-    })
+    monkeypatch.setattr(
+        "thumbnail_search.pipeline.caption_indexed_thumbnails",
+        lambda limit=None, deadline=None: {
+            "captioned_now": 3,
+            "caption_limit": limit,
+            "remaining": 2,
+        },
+    )
     monkeypatch.setattr("thumbnail_search.pipeline.count_unfinished_captions", lambda video_ids=None: 2)
     monkeypatch.setattr("thumbnail_search.pipeline.stats", lambda: {"thumbnails": 10, "captioned": 8})
     monkeypatch.setattr("thumbnail_search.pipeline.index_videos", fail_index)
@@ -227,6 +230,26 @@ def test_caption_previous_does_not_add_thumbnails(monkeypatch):
     assert summary["result_summary"] == (
         "Caption previous thumbnails: added 0, captioned 3, remaining 2 uncaptioned thumbnails"
     )
+
+
+def test_caption_previous_default_limit_is_400(monkeypatch):
+    seen = {}
+
+    def fake_caption(limit=None, deadline=None):
+        seen["limit"] = limit
+        return {"captioned_now": 0, "caption_limit": limit, "remaining": 0, "stopped_for_time": False}
+
+    monkeypatch.setattr("thumbnail_search.pipeline.caption_indexed_thumbnails", fake_caption)
+    monkeypatch.setattr("thumbnail_search.pipeline.count_unfinished_captions", lambda video_ids=None: 12)
+    monkeypatch.setattr("thumbnail_search.pipeline.stats", lambda: {"thumbnails": 12, "captioned": 0})
+    monkeypatch.setattr("thumbnail_search.store.table_exists", lambda: False)
+
+    summary = caption_previous_thumbnails()
+
+    assert seen["limit"] == 400
+    assert summary["run_limit"] == 400
+    assert summary["added"] == 0
+    assert summary["remaining"] == 12
 
 
 def test_caption_previous_caps_at_limit_and_reports_remaining(caption_store, monkeypatch):
@@ -253,6 +276,41 @@ def test_caption_previous_caps_at_limit_and_reports_remaining(caption_store, mon
     assert summary["result_summary"] == (
         "Caption previous thumbnails: added 0, captioned 2, remaining 4 uncaptioned thumbnails"
     )
+
+
+def test_caption_previous_early_stop_flushes_pending_and_prints_summary(caption_store, monkeypatch, capsys):
+    clock = {"now": 1000.0}
+    monkeypatch.setenv("THUMBNAIL_JOB_STARTED_AT", "1000")
+    monkeypatch.setenv("THUMBNAIL_JOB_TIMEOUT_SECONDS", "90")
+    monkeypatch.setenv("THUMBNAIL_JOB_SAVE_RESERVE_SECONDS", "20")
+    monkeypatch.setattr("thumbnail_search.pipeline.time.time", lambda: clock["now"])
+
+    def fake_describe(path: Path, video_id: str, force: bool = False):
+        clock["now"] += 15
+        return {
+            "caption": f"caption {video_id}",
+            "labels": ["chart"],
+            "curiosity_types": ["story"],
+            "scroll_stoppers": ["face"],
+        }
+
+    monkeypatch.setattr("thumbnail_search.caption.describe_thumbnail", fake_describe)
+    from thumbnail_search.__main__ import main
+
+    exit_code = main(["caption-previous", "--limit", "6"])
+    captured = capsys.readouterr()
+    stored = fetch_videos(caption_store)
+
+    assert exit_code == 0
+    assert stored["vid1"]["caption"] == "caption vid1"
+    assert stored["vid4"]["caption"] == "caption vid4"
+    assert stored["vid5"]["caption"] == "caption vid5"
+    assert stored["vid6"]["caption"] == ""
+    assert "Caption previous thumbnails: added 0, captioned 5, remaining 1 uncaptioned thumbnails" in captured.out
+    assert '"stopped_for_time": true' in captured.out
+    assert '"added": 0' in captured.out
+    assert '"captioned": 5' in captured.out
+    assert '"remaining": 1' in captured.out
 
 
 def test_caption_video_ids_leaves_other_uncaptioned_rows_alone(caption_store, monkeypatch):
@@ -300,13 +358,17 @@ def test_split_workflows_are_manual_share_concurrency_and_keep_the_cap():
     assert "name: Add new thumbnails" in add
 
     for text, command in (
-        (caption, "python -m thumbnail_search caption-previous --limit 500"),
-        (add, "python -m thumbnail_search add-thumbnails --limit 500"),
+        (caption, "python -m thumbnail_search caption-previous --limit 400"),
+        (add, "python -m thumbnail_search add-thumbnails --limit 400"),
     ):
         active = "\n".join(_active_lines(text))
         assert "workflow_dispatch:" in active
         assert "schedule:" not in active
         assert "group: thumbnail-r2-index-writer" in active
         assert "cancel-in-progress: false" in active
+        assert "timeout-minutes: 360" in active
+        assert "THUMBNAIL_JOB_STARTED_AT" in active
+        assert 'THUMBNAIL_JOB_SAVE_RESERVE_SECONDS: "1200"' in active
         assert command in active
         assert "update-rss" not in active
+        assert "--limit 500" not in active
