@@ -1,4 +1,4 @@
-import { config, isMockMode } from "./config.js";
+import { config } from "./config.js";
 import {
   SearchExpiredError,
   searchByCursor,
@@ -43,7 +43,6 @@ const sortSelect = document.getElementById("sort-select");
 const rerankToggle = document.getElementById("rerank-toggle");
 const rerankNote = document.getElementById("rerank-note");
 const rerankLabel = document.querySelector(".rerank");
-const modePill = document.getElementById("mode-pill");
 const pager = document.getElementById("pager");
 const pageStatus = document.getElementById("page-status");
 const loadMoreBtn = document.getElementById("load-more");
@@ -176,7 +175,6 @@ const state = {
   showTechnical: loadShowTechnicalDetails(),
 };
 
-modePill.textContent = isMockMode() ? "Mock results" : "Live API";
 detailTechToggle.checked = state.showTechnical;
 
 const observer = new IntersectionObserver(
