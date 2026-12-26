@@ -302,7 +302,9 @@ Existing rows can be filled later with:
 python -m thumbnail_search backfill-shorts
 ```
 
-Run this only after captioning finishes. It adds the `is_short` column if it is missing, without rewriting existing rows, then checks each video's YouTube Shorts URL. It only writes the flag. It does not rebuild embeddings, OCR, captions, or the vector index. Do not run it while captioning is writing to the index.
+Run this only after captioning finishes. It adds the `is_short` column if it is missing, without rewriting existing rows, then checks each video's YouTube Shorts URL. Rows that already have `true` or `false` are skipped unless `--force` is passed. Checks run several at a time, and each finished batch is written before the next batch starts, so an interrupted run keeps the labels already saved. It only writes the flag. It does not rebuild embeddings, OCR, captions, or the vector index. Do not run it while captioning is writing to the index.
+
+At the end it prints how many videos were checked, how many were labeled Shorts, how many were labeled long-form, how many were already labeled, and how many are still unknown.
 
 ### Daily launchd job on macOS
 
@@ -317,10 +319,11 @@ The job runs `python -m thumbnail_search update-rss` every day at 09:00. If the 
 
 ### Cloud jobs on GitHub Actions
 
-Two cloud jobs write the same R2 index. Both can be started manually with **Run workflow** (`workflow_dispatch`). Neither job has a schedule. They share the concurrency group `thumbnail-r2-index-writer` with `cancel-in-progress: false`, so a second run waits until the first finishes.
+Three cloud jobs write the same R2 index. Each can be started manually with **Run workflow** (`workflow_dispatch`). None of these jobs has a schedule. They share the concurrency group `thumbnail-r2-index-writer` with `cancel-in-progress: false`, so a second run waits until the first finishes.
 
 - **Caption previous thumbnails** (`.github/workflows/thumbnail-search-caption-previous.yml`) runs `python -m thumbnail_search caption-previous --limit 400`. It captions thumbnails already in the index that still need captions. It does not add new thumbnails.
 - **Add new thumbnails** (`.github/workflows/thumbnail-search-add-thumbnails.yml`) runs `python -m thumbnail_search add-thumbnails --limit 400`. It finds new thumbnails from tracked and favorite channels, indexes them, and captions those new thumbnails. It does not caption the older uncaptioned backlog. The add cap is 400 because overnight captioning averaged about 44 seconds per thumbnail, and 500 captions would not finish inside the 6-hour job timeout.
+- **Label Shorts and long-form** (`.github/workflows/thumbnail-search-label-shorts.yml`) runs `python -m thumbnail_search backfill-shorts`. It labels indexed thumbnails whose `is_short` flag is still unknown. Pass the workflow's force option to recheck rows that already have a flag. It does not caption, embed, or rebuild the index, and it does not need `GEMINI_API_KEY`. Run it only after captioning finishes.
 
 Each run checks out this repository, reads credentials from GitHub secrets, and writes to the existing R2 index named by `THUMBNAIL_LANCEDB_URI`. Captioning skips rows that already have captions, so a stopped run can resume on the next start. Each run is capped at 400 thumbnails. If more than 400 remain, the run stops at 400 and reports how many are left. Each job records its start time and stops starting new captions or new indexes 20 minutes before the 6-hour timeout. It then writes any finished caption batch that has not been saved yet, exits successfully, and reports how many thumbnails were added, how many were captioned, and how many remain. The GitHub runner does not keep the local pending-upload file between runs. Uploads still present in a channel RSS feed are rediscovered on the next add run.
 
@@ -332,9 +335,9 @@ Add these GitHub repository secrets before the first run. Do not commit the valu
 - `R2_SECRET_ACCESS_KEY`
 - `THUMBNAIL_LANCEDB_URI`
 
-The workflow sets `R2_REGION=auto`. It fails if any of the five secrets is missing. Secret values are not echoed.
+The caption and add workflows set `R2_REGION=auto` and fail if any of the five secrets is missing. The Shorts labeling workflow uses the four R2 secrets and does not need `GEMINI_API_KEY`. Secret values are not echoed.
 
-The daily schedule is present only as a comment and stays off. Leave it off until the captioning run on Eshan's Mac finishes, because only one writer should touch the R2 index at a time. Do not start a manual cloud run while that Mac captioning job is still writing, and do not start the two cloud jobs at the same time. GitHub scheduled workflows run only from the default branch (`main`), so daily runs start only after a merge Eshan approves, and only after a schedule is enabled.
+The daily schedule is present only as a comment and stays off. Leave it off until the captioning run on Eshan's Mac finishes, because only one writer should touch the R2 index at a time. Do not start a manual cloud run while that Mac captioning job is still writing, and do not start these cloud jobs at the same time. GitHub scheduled workflows run only from the default branch (`main`), so daily runs start only after a merge Eshan approves, and only after a schedule is enabled.
 
 This job does not create Cloudflare resources. It uses the existing R2 index.
 

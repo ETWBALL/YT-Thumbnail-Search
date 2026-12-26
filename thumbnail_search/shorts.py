@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import httpx
+
+BACKFILL_WORKERS = 8
+BACKFILL_BATCH_SIZE = 50
 
 SHORTS_URL = "https://www.youtube.com/shorts/{video_id}"
 _USER_AGENT = (
@@ -108,7 +112,37 @@ def fill_is_short_flags(
     return videos
 
 
-def backfill_is_short(*, force: bool = False, resolver=resolve_is_short) -> dict[str, Any]:
+def format_shorts_summary(summary: dict[str, Any]) -> str:
+    return "\n".join(
+        [
+            f"Checked: {summary['checked']}",
+            f"Labeled Shorts: {summary['labeled_shorts']}",
+            f"Labeled long-form: {summary['labeled_long_form']}",
+            f"Already labeled: {summary['already_labeled']}",
+            f"Still unknown: {summary['still_unknown']}",
+        ]
+    )
+
+
+_DEFAULT_RESOLVER = resolve_is_short
+
+
+def _check_video(video_id: str, resolver, client: httpx.Client | None) -> bool | None:
+    if resolver is _DEFAULT_RESOLVER:
+        flag = resolve_is_short(video_id, client=client)
+        if flag is None:
+            flag = resolve_is_short(video_id, client=client)
+        return flag
+    return resolver(video_id)
+
+
+def backfill_is_short(
+    *,
+    force: bool = False,
+    resolver=resolve_is_short,
+    workers: int = BACKFILL_WORKERS,
+    batch_size: int = BACKFILL_BATCH_SIZE,
+) -> dict[str, Any]:
     """Fill is_short on existing rows. Adds the column if needed. Does not rebuild indexes."""
     from thumbnail_search.store import (
         ensure_is_short_column,
@@ -124,29 +158,74 @@ def backfill_is_short(*, force: bool = False, resolver=resolve_is_short) -> dict
     added_column = ensure_is_short_column(table)
     table = open_table()
     rows = table.search().select(["video_id", "is_short"]).limit(table.count_rows()).to_list()
-    updates: dict[str, bool | None] = {}
-    skipped = 0
-    unknown = 0
+
+    pending: list[tuple[str, bool | None]] = []
+    already_labeled = 0
     for row in rows:
         current = normalize_is_short(row.get("is_short"))
         if current is not None and not force:
-            skipped += 1
+            already_labeled += 1
             continue
-        flag = resolver(row["video_id"])
-        if flag is None:
-            unknown += 1
-            if current is None:
-                continue
-        updates[row["video_id"]] = flag
-    if updates:
-        update_is_short_flags(updates)
-        refresh_table()
+        pending.append((row["video_id"], current))
+
+    checked = 0
+    labeled_shorts = 0
+    labeled_long_form = 0
+    workers = max(1, workers)
+    batch_size = max(1, batch_size)
+    headers = {"User-Agent": _USER_AGENT, "Accept-Language": "en-US,en;q=0.9"}
+    client = None
+    if resolver is _DEFAULT_RESOLVER:
+        client = httpx.Client(follow_redirects=False, timeout=15.0, headers=headers)
+
+    try:
+        for start in range(0, len(pending), batch_size):
+            batch = pending[start : start + batch_size]
+            updates: dict[str, bool] = {}
+            with ThreadPoolExecutor(max_workers=min(workers, len(batch))) as pool:
+                futures = {
+                    pool.submit(_check_video, video_id, resolver, client): (video_id, current)
+                    for video_id, current in batch
+                }
+                for future in as_completed(futures):
+                    video_id, current = futures[future]
+                    flag = future.result()
+                    checked += 1
+                    if flag is None:
+                        continue
+                    if current is True and flag is True:
+                        continue
+                    if current is False and flag is False:
+                        continue
+                    updates[video_id] = flag
+                    if flag:
+                        labeled_shorts += 1
+                    else:
+                        labeled_long_form += 1
+            if updates:
+                update_is_short_flags(updates)
+            print(
+                f"Saved Shorts labels for {min(start + len(batch), len(pending))} of {len(pending)} videos checked.",
+                flush=True,
+            )
+    finally:
+        if client is not None:
+            client.close()
+
+    refresh_table()
     table = open_table()
+    stored = table.search().select(["video_id", "is_short"]).limit(table.count_rows()).to_list()
+    still_unknown = sum(1 for row in stored if normalize_is_short(row.get("is_short")) is None)
+    updated = labeled_shorts + labeled_long_form
     return {
-        "checked": len(rows),
-        "updated": len(updates),
-        "skipped": skipped,
-        "unknown": unknown,
+        "checked": checked,
+        "labeled_shorts": labeled_shorts,
+        "labeled_long_form": labeled_long_form,
+        "already_labeled": already_labeled,
+        "still_unknown": still_unknown,
+        "updated": updated,
+        "skipped": already_labeled,
+        "unknown": still_unknown,
         "added_column": added_column,
         "rebuilt_index": False,
         "table_version": int(table.version),
