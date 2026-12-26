@@ -92,7 +92,7 @@ if [[ "$ready" -ne 1 ]]; then
   fail "Timed out waiting for http://127.0.0.1:${API_PORT}/health."
 fi
 
-URL="http://localhost:8080/?mode=live&api=http://localhost:8000"
+URL="http://localhost:8080/?api=http://localhost:8000"
 echo "API is ready. Opening $URL"
 if command -v open >/dev/null 2>&1; then
   open "$URL" >/dev/null 2>&1 || true

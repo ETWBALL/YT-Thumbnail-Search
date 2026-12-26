@@ -120,7 +120,7 @@ bash backend/start.sh
 
 `backend/start.sh` starts the API with `.venv/bin/python -m thumbnail_search serve --port 8000` and serves the UI folder with `python3 -m http.server 8080`. The default UI folder is `../YT-Thumbnail-Search-ui` relative to the repo root. Set `THUMBNAIL_UI_DIR` to use a different folder.
 
-When `/health` responds, the script opens `http://localhost:8080/?mode=live&api=http://localhost:8000`.
+When `/health` responds, the script opens `http://localhost:8080/?api=http://localhost:8000`. The search page always calls the live API.
 
 Stop both servers with Ctrl+C.
 

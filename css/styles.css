@@ -102,15 +102,6 @@ body {
   font-size: 13px;
 }
 
-.mode-pill {
-  margin: 0;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
 main {
   width: min(1180px, calc(100% - 32px));
   margin: 0 auto 64px;
