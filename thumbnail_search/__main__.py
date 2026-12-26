@@ -4,7 +4,14 @@ import argparse
 import json
 import sys
 
-from thumbnail_search.config import API_HOST, API_PORT, DEFAULT_TARGET, MIN_VIDEOS_PER_CHANNEL
+from thumbnail_search.config import (
+    ADD_THUMBNAILS_LIMIT,
+    API_HOST,
+    API_PORT,
+    CAPTION_PREVIOUS_LIMIT,
+    DEFAULT_TARGET,
+    MIN_VIDEOS_PER_CHANNEL,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -56,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     add_parser.add_argument(
         "--limit",
         type=int,
-        default=500,
+        default=ADD_THUMBNAILS_LIMIT,
         help="Add and caption at most this many new thumbnails this run",
     )
 
@@ -67,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     caption_previous_parser.add_argument(
         "--limit",
         type=int,
-        default=500,
+        default=CAPTION_PREVIOUS_LIMIT,
         help="Caption at most this many unfinished thumbnails this run",
     )
 

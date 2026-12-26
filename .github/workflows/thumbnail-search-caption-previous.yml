@@ -26,7 +26,12 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       THUMBNAIL_LANCEDB_URI: ${{ secrets.THUMBNAIL_LANCEDB_URI }}
       R2_REGION: auto
+      THUMBNAIL_JOB_TIMEOUT_SECONDS: "21600"
+      THUMBNAIL_JOB_SAVE_RESERVE_SECONDS: "1200"
     steps:
+      - name: Record job start
+        run: echo "THUMBNAIL_JOB_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Check required secrets
         run: |
           python3 - <<'PY'
@@ -67,5 +72,5 @@ jobs:
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
 
-      - name: Caption up to 500 previous thumbnails
-        run: python -m thumbnail_search caption-previous --limit 500
+      - name: Caption up to 400 previous thumbnails
+        run: python -m thumbnail_search caption-previous --limit 400

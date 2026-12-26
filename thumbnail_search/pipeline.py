@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -8,9 +10,12 @@ from tqdm import tqdm
 
 from thumbnail_search.config import (
     CAPTION_BATCH_SIZE,
+    CAPTION_PREVIOUS_LIMIT,
     CHANNELS_PATH,
     DEFAULT_TARGET,
     INDEX_BATCH_SIZE,
+    JOB_SAVE_RESERVE_SECONDS,
+    JOB_TIMEOUT_SECONDS,
     KEEP_THUMBNAILS,
     MANIFEST_PATH,
     MIN_VIDEOS_PER_CHANNEL,
@@ -30,9 +35,28 @@ def _write_json(path, payload) -> None:
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
 
+def job_deadline_epoch() -> float | None:
+    """Return the epoch time when cloud work must stop so the job can still save.
+
+    GitHub Actions sets THUMBNAIL_JOB_STARTED_AT. Local runs leave it unset and
+    keep going until the caption or add cap is reached.
+    """
+    started = (os.environ.get("THUMBNAIL_JOB_STARTED_AT") or "").strip()
+    if not started:
+        return None
+    timeout = float(os.environ.get("THUMBNAIL_JOB_TIMEOUT_SECONDS") or JOB_TIMEOUT_SECONDS)
+    reserve = float(os.environ.get("THUMBNAIL_JOB_SAVE_RESERVE_SECONDS") or JOB_SAVE_RESERVE_SECONDS)
+    return float(started) + timeout - reserve
+
+
+def deadline_reached(deadline: float | None) -> bool:
+    return deadline is not None and time.time() >= deadline
+
+
 def index_videos(
     videos: list[dict[str, Any]],
     overwrite: bool = False,
+    deadline: float | None = None,
 ) -> dict[str, Any]:
     ensure_data_dirs()
     already = set() if overwrite else existing_video_ids()
@@ -54,9 +78,15 @@ def index_videos(
     caption_failures = 0
     batch: list[dict[str, Any]] = []
     first_write = overwrite or not already
+    stopped_for_time = False
+    deferred_for_time: list[str] = []
 
     usable = [video for video in pending if video["video_id"] in paths]
     for start in tqdm(range(0, len(usable), INDEX_BATCH_SIZE), desc="Embedding and OCR"):
+        if deadline_reached(deadline):
+            stopped_for_time = True
+            deferred_for_time.extend(video["video_id"] for video in usable[start:])
+            break
         chunk = usable[start : start + INDEX_BATCH_SIZE]
         chunk_paths = [paths[video["video_id"]] for video in chunk]
         try:
@@ -64,7 +94,12 @@ def index_videos(
         except Exception as exc:
             raise RuntimeError(f"Embedding failed: {exc}") from exc
 
-        for video, embedding, path in zip(chunk, embeddings, chunk_paths):
+        for offset, (video, embedding, path) in enumerate(zip(chunk, embeddings, chunk_paths)):
+            if deadline_reached(deadline):
+                stopped_for_time = True
+                deferred_for_time.extend(item["video_id"] for item in chunk[offset:])
+                deferred_for_time.extend(item["video_id"] for item in usable[start + INDEX_BATCH_SIZE :])
+                break
             try:
                 ocr_text = ocr.read(path)
             except Exception:
@@ -100,12 +135,17 @@ def index_videos(
             first_write = False
             indexed += len(batch)
             if not KEEP_THUMBNAILS:
-                for path in chunk_paths:
+                written_ids = {record["video_id"] for record in batch}
+                for video, path in zip(chunk, chunk_paths):
+                    if video["video_id"] not in written_ids:
+                        continue
                     try:
                         path.unlink(missing_ok=True)
                     except OSError:
                         pass
             batch = []
+        if stopped_for_time:
+            break
 
     if indexed:
         finalize_writes(compact=False)
@@ -127,6 +167,8 @@ def index_videos(
             "caption_failures": caption_failures,
             "vision": caption_status,
             "requested": len(videos),
+            "stopped_for_time": stopped_for_time,
+            "deferred_for_time": deferred_for_time,
         }
     )
     _write_json(
@@ -197,6 +239,7 @@ def caption_indexed_thumbnails(
     force: bool = False,
     limit: int | None = None,
     video_ids: set[str] | list[str] | None = None,
+    deadline: float | None = None,
 ) -> dict[str, Any]:
     """Fill captions, labels, curiosity types, and scroll stoppers on indexed rows.
 
@@ -204,6 +247,7 @@ def caption_indexed_thumbnails(
     Rows that already have captions and tags are skipped, so a stopped run can resume.
     `limit` caps how many unfinished rows this call will try.
     `video_ids` restricts captioning to those indexed rows.
+    `deadline` stops starting new captions when the cloud job needs time left to save.
     """
     if limit is not None and limit < 1:
         raise ValueError("limit must be at least 1")
@@ -211,6 +255,8 @@ def caption_indexed_thumbnails(
     from thumbnail_search.download import download_thumbnail, thumbnail_path
     from thumbnail_search.store import finalize_writes, table_exists, update_captions
 
+    if deadline is None:
+        deadline = job_deadline_epoch()
     status = vision_status()
     if not table_exists():
         summary = stats()
@@ -222,6 +268,7 @@ def caption_indexed_thumbnails(
                 "caption_failures": 0,
                 "caption_limit": limit,
                 "caption_limit_reached": False,
+                "stopped_for_time": False,
                 "remaining": 0,
                 "vision": status,
             }
@@ -236,6 +283,7 @@ def caption_indexed_thumbnails(
     tagged = 0
     attempted = 0
     limit_reached = False
+    stopped_for_time = False
     wrote_any = False
     pending_updates: list[dict[str, Any]] = []
     batch_size = max(1, int(CAPTION_BATCH_SIZE))
@@ -255,6 +303,9 @@ def caption_indexed_thumbnails(
             if not row_needs_caption(row) and not force:
                 skipped += 1
                 continue
+            if deadline_reached(deadline):
+                stopped_for_time = True
+                break
             if limit is not None and attempted >= limit:
                 limit_reached = True
                 break
@@ -308,6 +359,7 @@ def caption_indexed_thumbnails(
             "caption_failures": failures,
             "caption_limit": limit,
             "caption_limit_reached": limit_reached,
+            "stopped_for_time": stopped_for_time,
             "remaining": count_unfinished_captions(allowed),
             "vision": status,
         }
@@ -319,14 +371,14 @@ def _format_result_summary(action: str, added: int, captioned: int, remaining: i
     return f"{action}: added {added}, captioned {captioned}, remaining {remaining} {remaining_label}"
 
 
-def caption_previous_thumbnails(limit: int = 500) -> dict[str, Any]:
+def caption_previous_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT) -> dict[str, Any]:
     """Caption indexed thumbnails that still need captions. Does not add new thumbnails."""
     if limit < 1:
         raise ValueError("limit must be at least 1")
     from thumbnail_search.store import StorageConfigError, finalize_writes, refresh_table, table_exists
 
     before = stats()
-    caption_summary = caption_indexed_thumbnails(limit=limit)
+    caption_summary = caption_indexed_thumbnails(limit=limit, deadline=job_deadline_epoch())
     maintenance = None
     storage_error = None
     try:
@@ -348,6 +400,7 @@ def caption_previous_thumbnails(limit: int = 500) -> dict[str, Any]:
             "remaining": remaining,
             "remaining_kind": "uncaptioned thumbnails",
             "run_limit": limit,
+            "stopped_for_time": bool(caption_summary.get("stopped_for_time")),
             "thumbnails_before": before.get("thumbnails", 0),
             "captioning": caption_summary,
             "maintenance": maintenance,
