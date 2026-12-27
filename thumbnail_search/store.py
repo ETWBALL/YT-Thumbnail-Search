@@ -754,6 +754,22 @@ def text_search(
     return hits[:limit]
 
 
+def browse_search(
+    limit: int,
+    filters: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Filter-only browse (e.g. ``type:story`` with no free text).
+
+    Uses the scalar-indexed prefilter and returns candidate columns;
+    ordering is applied by the caller.
+    """
+    table = open_table()
+    columns = _select_columns(table, candidate=True)
+    query = table.search().select(columns).limit(limit)
+    query = _apply_prefilter(query, filters, table=table)
+    return [_normalize_row(row) for row in query.to_list()]
+
+
 def substring_text_search(
     query: str,
     limit: int,

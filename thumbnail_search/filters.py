@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from thumbnail_search.shorts import normalize_is_short, parse_is_short_flag
@@ -153,8 +154,52 @@ def apply_filters(rows: list[dict[str, Any]], filters: dict[str, Any] | None) ->
     return filtered
 
 
+BLEND_RELEVANCE_WEIGHT = 0.7
+BLEND_PERFORMANCE_WEIGHT = 0.3
+BLEND_OUTLIER_CAP = 10.0
+
+
+def blended_scores(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Relevance x performance blend, normalized within the candidate set.
+
+    Relevance is the row score (or rerank score when a rerank ran),
+    scaled by the best candidate. Performance is log-scaled outlier
+    score capped at BLEND_OUTLIER_CAP so one viral outlier cannot bury
+    every relevant result; rows with no outlier score get a neutral
+    mid value instead of zero.
+    """
+    if not rows:
+        return rows
+
+    def relevance(row: dict[str, Any]) -> float:
+        rerank = row.get("rerank_score")
+        if rerank is not None:
+            return max(0.0, float(rerank))
+        return max(0.0, float(row.get("score") or 0.0))
+
+    max_relevance = max((relevance(row) for row in rows), default=0.0) or 1.0
+    cap = math.log1p(BLEND_OUTLIER_CAP)
+    for row in rows:
+        rel = relevance(row) / max_relevance
+        outlier = row.get("outlier_score")
+        if outlier is None:
+            perf = 0.25
+        else:
+            perf = min(1.0, math.log1p(max(0.0, float(outlier))) / cap)
+        row["blended_score"] = round(
+            BLEND_RELEVANCE_WEIGHT * rel + BLEND_PERFORMANCE_WEIGHT * perf, 6
+        )
+    return rows
+
+
 def apply_sort(rows: list[dict[str, Any]], sort: str | None) -> list[dict[str, Any]]:
     chosen = (sort or "match").strip().lower()
+    if chosen in {"blend", "blended", "best_outliers", "relevance_outlier"}:
+        blended_scores(rows)
+        return sorted(
+            rows,
+            key=lambda row: (-float(row.get("blended_score") or 0.0), row["video_id"]),
+        )
     if chosen in {"outlier", "outlier_score"}:
         return sorted(
             rows,

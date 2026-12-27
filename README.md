@@ -24,7 +24,13 @@ If the search API is not running, the page says the search API isn't running.
 
 ## Filters
 
-The toolbar Filters control narrows a search by thumbnail type and scroll stoppers. Those lists live in `js/tag-config.js`. A shared link can include `curiosity_type` and `scroll_stopper` in the page URL.
+The toolbar Filters control narrows a search by thumbnail type, scroll stoppers, Shorts, outlier score, views, subscriber range, publish date, duration, and language. Tag lists live in `js/tag-config.js`. Filter values are reflected in the page URL so searches can be shared.
+
+Sort options are Best match, Best outliers (relevance blended with outlier performance), and Outlier score only.
+
+Query operators: `"$1M"` exact OCR phrase, `ocr:free`, `title:challenge`, `channel:"Some Channel"`, `caption:split`, `label:money`, `type:story`, `stopper:face`, and `-term` to exclude. An operator-only query such as `type:story stopper:face` browses by filter.
+
+Clicks, saves, similar, channel, and details actions are logged locally in the browser as a feedback log (Saved view → Export feedback log) for building the relevance golden set. Nothing is sent to the backend.
 
 Upload image, or drop or paste a JPG, PNG, or WebP up to 8 MB, to search by thumbnail.
 
@@ -32,9 +38,9 @@ Upload image, or drop or paste a JPG, PNG, or WebP up to 8 MB, to search by thum
 
 The UI talks to search only through `js/api.js`.
 
-`GET /api/search?q=<query>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>`
+`GET /api/search?q=<query>&limit=36&sort=match|blend|outlier&rerank=true|false&cursor=<opaque>`
 
-`GET /api/similar?video_id=<id>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>`
+`GET /api/similar?video_id=<id>&limit=36&sort=match|blend|outlier&rerank=true|false&cursor=<opaque>`
 
 `GET /api/channel?channel_id=<id>&limit=36&sort=newest|views|outlier&cursor=<opaque>`
 
@@ -81,5 +87,4 @@ Recent searches, saved groups, and the technical-details switch are stored in th
 
 ## Unfinished on this branch
 
-- Filters for outlier score, views, subscriber range, publish date, video length, and language are still reserved.
 - The page needs the backend routes above.

@@ -20,8 +20,10 @@ import {
   createGroup,
   deleteGroup,
   groupsForVideo,
+  loadFeedbackLog,
   loadRecentSearches,
   loadSaved,
+  logFeedback,
   loadShowTechnicalDetails,
   removeRecentSearch,
   removeThumbnailFromGroup,
@@ -90,6 +92,7 @@ const savedToggle = document.getElementById("saved-toggle");
 const savedShell = document.getElementById("saved-shell");
 const savedTitle = document.getElementById("saved-title");
 const savedBack = document.getElementById("saved-back");
+const feedbackExport = document.getElementById("feedback-export");
 const savedGroups = document.getElementById("saved-groups");
 const savedGrid = document.getElementById("saved-grid");
 const resultsShell = document.getElementById("results-shell");
@@ -116,7 +119,22 @@ const REASON_LABELS = {
 
 const SEARCH_SORTS = [
   ["match", "Best match"],
-  ["outlier", "Outlier score"],
+  ["blend", "Best outliers (relevance + performance)"],
+  ["outlier", "Outlier score only"],
+];
+
+const RANGE_FILTERS = [
+  ["min_outlier", "Min outlier (x)", "number", "0.5"],
+  ["max_outlier", "Max outlier (x)", "number", "0.5"],
+  ["min_views", "Min views", "number", "1000"],
+  ["max_views", "Max views", "number", "1000"],
+  ["min_subscribers", "Min subscribers", "number", "1000"],
+  ["max_subscribers", "Max subscribers", "number", "1000"],
+  ["published_after", "Published after", "date", ""],
+  ["published_before", "Published before", "date", ""],
+  ["min_duration", "Min duration (sec)", "number", "30"],
+  ["max_duration", "Max duration (sec)", "number", "30"],
+  ["language", "Language (e.g. en)", "text", ""],
 ];
 const CHANNEL_SORTS = [
   ["newest", "Newest"],
@@ -140,6 +158,7 @@ const state = {
   curiosityType: [],
   scrollStopper: [],
   isShort: "",
+  rangeFilters: {},
   results: [],
   seen: new Set(),
   searchId: null,
@@ -246,6 +265,10 @@ function writeUrl() {
   writeFilterParam(url, "scroll_stopper", state.scrollStopper);
   if (state.isShort) url.searchParams.set("is_short", state.isShort);
   else url.searchParams.delete("is_short");
+  for (const [key] of RANGE_FILTERS) {
+    if (state.rangeFilters[key]) url.searchParams.set(key, state.rangeFilters[key]);
+    else url.searchParams.delete(key);
+  }
   history.replaceState(null, "", url);
 }
 
@@ -255,7 +278,12 @@ function writeFilterParam(url, key, values) {
 }
 
 function activeFilterCount() {
-  return state.curiosityType.length + state.scrollStopper.length + (state.isShort ? 1 : 0);
+  return (
+    state.curiosityType.length +
+    state.scrollStopper.length +
+    (state.isShort ? 1 : 0) +
+    Object.values(state.rangeFilters).filter(Boolean).length
+  );
 }
 
 function selectedFor(param) {
@@ -325,6 +353,31 @@ function renderFilterPanel() {
     section.append(heading, hint, options);
     filtersPanel.appendChild(section);
   }
+
+  const ranges = document.createElement("section");
+  ranges.className = "filter-group";
+  ranges.innerHTML = `
+    <h2>Performance and metadata</h2>
+    <p class="filter-hint">Narrow by outlier score, views, channel size, date, duration, or language. Changes apply immediately.</p>
+  `;
+  const grid = document.createElement("div");
+  grid.className = "filter-ranges";
+  for (const [key, label, type, step] of RANGE_FILTERS) {
+    const wrap = document.createElement("label");
+    wrap.className = "filter-range";
+    const caption = document.createElement("span");
+    caption.textContent = label;
+    const field = document.createElement("input");
+    field.type = type;
+    field.dataset.rangeFilter = key;
+    if (step) field.step = step;
+    if (type === "number") field.min = "0";
+    field.value = state.rangeFilters[key] || "";
+    wrap.append(caption, field);
+    grid.appendChild(wrap);
+  }
+  ranges.appendChild(grid);
+  filtersPanel.appendChild(ranges);
   syncFilterControls();
 }
 
@@ -379,6 +432,8 @@ function clearFilters() {
   state.curiosityType = [];
   state.scrollStopper = [];
   state.isShort = "";
+  state.rangeFilters = {};
+  renderFilterPanel();
   syncFilterControls();
   rerunCurrentSearch();
 }
@@ -446,7 +501,18 @@ function syncTechnicalDetails() {
   detailTechToggle.checked = state.showTechnical;
 }
 
+function logResultFeedback(action, result) {
+  logFeedback({
+    action,
+    video_id: result.video_id,
+    query: state.query || state.similarId || "",
+    sort: state.sort,
+    position: state.results.findIndex((item) => item.video_id === result.video_id),
+  });
+}
+
 function openDetail(result) {
+  logResultFeedback("details", result);
   detailImage.src = thumbnailUrl(result.video_id);
   detailImage.alt = result.title;
   detailTitle.textContent = result.title;
@@ -567,6 +633,7 @@ function createCard(result, { savedGroupId = "" } = {}) {
   title.target = "_blank";
   title.rel = "noopener noreferrer";
   title.textContent = result.title;
+  title.addEventListener("click", () => logResultFeedback("watch", result));
 
   const meta = document.createElement("p");
   meta.className = "card-meta";
@@ -631,6 +698,7 @@ function requestOptions(extra = {}) {
     curiosity_type: state.curiosityType,
     scroll_stopper: state.scrollStopper,
     is_short: state.isShort || undefined,
+    ...state.rangeFilters,
     signal: state.abort.signal,
     ...extra,
   };
@@ -770,7 +838,7 @@ function rememberRecent(entry) {
 async function runImageSearch(file) {
   closeSavedView();
   clearChannel();
-  if (!["match", "outlier"].includes(state.sort)) state.sort = "match";
+  if (!["match", "blend", "outlier"].includes(state.sort)) state.sort = "match";
   syncSortOptions();
   state.imageSearch = true;
   state.imageFile = file;
@@ -793,7 +861,7 @@ async function runSearch(query) {
   closeSavedView();
   clearImageSearch();
   clearChannel();
-  if (!["match", "outlier"].includes(state.sort)) state.sort = "match";
+  if (!["match", "blend", "outlier"].includes(state.sort)) state.sort = "match";
   syncSortOptions();
   setUploadError("");
   state.query = q;
@@ -820,7 +888,7 @@ async function runSimilar(videoId, title = "") {
   closeSavedView();
   clearImageSearch();
   clearChannel();
-  if (!["match", "outlier"].includes(state.sort)) state.sort = "match";
+  if (!["match", "blend", "outlier"].includes(state.sort)) state.sort = "match";
   syncSortOptions();
   setUploadError("");
   state.similarId = videoId;
@@ -1264,6 +1332,27 @@ filtersPanel.addEventListener("click", (event) => {
 
 clearFiltersBtn.addEventListener("click", () => clearFilters());
 
+filtersPanel.addEventListener("change", (event) => {
+  const field = event.target.closest("[data-range-filter]");
+  if (!field) return;
+  const key = field.dataset.rangeFilter;
+  const value = field.value.trim();
+  if (value) state.rangeFilters[key] = value;
+  else delete state.rangeFilters[key];
+  syncFilterControls();
+  rerunCurrentSearch();
+});
+
+feedbackExport?.addEventListener("click", () => {
+  const payload = JSON.stringify({ exportedAt: new Date().toISOString(), feedback: loadFeedbackLog() }, null, 2);
+  const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "thumbnail-search-feedback.json";
+  link.click();
+  URL.revokeObjectURL(url);
+});
+
 loadMoreBtn.addEventListener("click", () => loadMore());
 retryBtn.addEventListener("click", () => {
   state.pageError = false;
@@ -1286,6 +1375,7 @@ thumbMenu.addEventListener("click", (event) => {
   if (!button || !state.menuResult) return;
   const result = state.menuResult;
   hideThumbMenu();
+  logResultFeedback(button.dataset.action, result);
   if (button.dataset.action === "similar") runSimilar(result.video_id, result.title);
   if (button.dataset.action === "channel") runChannel(result.channel_id, result.channel);
   if (button.dataset.action === "details") openDetail(result);
@@ -1322,6 +1412,7 @@ saveForm.addEventListener("submit", (event) => {
     if (box.checked) saveThumbnailToGroup(box.value, state.pendingSave);
     else removeThumbnailFromGroup(box.value, state.pendingSave.video_id);
   }
+  logResultFeedback("save", state.pendingSave);
   saveDialog.close();
   refreshSaveButtons();
   if (state.savedOpen && !state.openGroupId) renderSavedGroups();
@@ -1351,6 +1442,10 @@ state.scrollStopper = parseSlugList(
 );
 if (params.get("is_short") === "true" || params.get("is_short") === "false") {
   state.isShort = params.get("is_short");
+}
+for (const [key] of RANGE_FILTERS) {
+  const value = params.get(key);
+  if (value) state.rangeFilters[key] = value;
 }
 if (activeFilterCount()) state.filtersOpen = true;
 syncSortOptions();
