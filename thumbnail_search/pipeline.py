@@ -29,11 +29,23 @@ from thumbnail_search.caption import (
 )
 from thumbnail_search.dataset import load_video_metadata, sample_whole_channels
 from thumbnail_search.download import download_thumbnails
-from thumbnail_search.embed import get_embedder
-from thumbnail_search.ocr import get_ocr
 from thumbnail_search.outlier import compute_outlier_scores
 from thumbnail_search.shorts import fill_is_short_flags
 from thumbnail_search.store import existing_video_ids, finalize_writes, stats, write_records
+
+
+def get_embedder():
+    """Load the SigLIP embedder only when indexing or search needs it."""
+    from thumbnail_search.embed import get_embedder as _get_embedder
+
+    return _get_embedder()
+
+
+def get_ocr():
+    """Load RapidOCR only when indexing needs it."""
+    from thumbnail_search.ocr import get_ocr as _get_ocr
+
+    return _get_ocr()
 
 
 def _write_json(path, payload) -> None:
