@@ -2,6 +2,7 @@ import logging
 from pathlib import Path
 
 import httpx
+import pytest
 
 from thumbnail_search import caption
 from thumbnail_search.caption import (
@@ -14,6 +15,13 @@ from thumbnail_search.caption import (
     set_cached_caption,
 )
 from thumbnail_search.pipeline import row_needs_caption
+
+
+@pytest.fixture(autouse=True)
+def _reset_breaker():
+    caption.reset_caption_circuit_breaker()
+    yield
+    caption.reset_caption_circuit_breaker()
 
 APPROVED_MODEL_IDS = (
     "gemini-helium",
@@ -132,7 +140,7 @@ def test_fallback_moves_on_after_two_transient_attempts(monkeypatch, tmp_path):
     assert calls[2]["body"]["model"] == "nvidia/nemotron-3.5-super-vl-120b-a12b"
     assert "integrate.api.nvidia.com" in calls[2]["url"]
     assert calls[2]["body"]["response_format"] == {"type": "json_object"}
-    assert all(call["timeout"] == 90 for call in calls)
+    assert all(call["timeout"] == 30 for call in calls)
     assert sleeps == [1]
     trace = caption.current_caption_trace()
     assert trace["model"] == "nvidia/nemotron-3.5-super-vl-120b-a12b"

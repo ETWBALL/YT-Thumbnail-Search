@@ -36,8 +36,9 @@ SAMPLE_SEED = 10
 DOWNLOAD_WORKERS = 16
 EMBED_BATCH_SIZE = 16
 INDEX_BATCH_SIZE = 32
-CAPTION_BATCH_SIZE = int(os.environ.get("THUMBNAIL_CAPTION_BATCH_SIZE", "8"))
-CAPTION_PREVIOUS_LIMIT = 400
+CAPTION_BATCH_SIZE = int(os.environ.get("THUMBNAIL_CAPTION_BATCH_SIZE", "64"))
+CAPTION_WORKERS = int(os.environ.get("THUMBNAIL_CAPTION_WORKERS", "8"))
+CAPTION_PREVIOUS_LIMIT = int(os.environ.get("THUMBNAIL_CAPTION_LIMIT", "2000"))
 ADD_THUMBNAILS_LIMIT = 5000
 JOB_TIMEOUT_SECONDS = int(os.environ.get("THUMBNAIL_JOB_TIMEOUT_SECONDS", str(6 * 60 * 60)))
 JOB_SAVE_RESERVE_SECONDS = int(os.environ.get("THUMBNAIL_JOB_SAVE_RESERVE_SECONDS", str(20 * 60)))
@@ -69,7 +70,7 @@ GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 # Gemma stays in the caption chain. The first model and the fallbacks live in caption.py.
 GEMINI_CAPTION_MODEL = "gemma-4-26b-a4b-it"
 # Per-attempt timeout. Left at 90s so a slow vision model can finish before the chain moves on.
-GEMINI_TIMEOUT_SECONDS = 90.0
+GEMINI_TIMEOUT_SECONDS = float(os.environ.get("THUMBNAIL_CAPTION_TIMEOUT_SECONDS", "30"))
 # Attempts per model. Transient failures use this budget, then the next model is tried.
 GEMINI_MAX_RETRIES = 2
 GROQ_API_BASE = "https://api.groq.com/openai/v1"
