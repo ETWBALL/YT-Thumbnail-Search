@@ -57,9 +57,15 @@ CHANNEL_ROUND_ROBIN = True
 RERANK_CANDIDATES = 80
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+# Gemma stays in the caption chain. The first model and the fallbacks live in caption.py.
 GEMINI_CAPTION_MODEL = "gemma-4-26b-a4b-it"
+# Per-attempt timeout. Left at 90s so a slow vision model can finish before the chain moves on.
 GEMINI_TIMEOUT_SECONDS = 90.0
-GEMINI_MAX_RETRIES = 6
+# Attempts per model. Transient failures use this budget, then the next model is tried.
+GEMINI_MAX_RETRIES = 2
+GROQ_API_BASE = "https://api.groq.com/openai/v1"
+NVIDIA_API_BASE = "https://integrate.api.nvidia.com/v1"
+OPENROUTER_API_BASE = "https://openrouter.ai/api/v1"
 RERANK_API_KEY = (
     os.environ.get("THUMBNAIL_RERANK_API_KEY")
     or os.environ.get("THUMBNAIL_VISION_API_KEY")

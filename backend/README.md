@@ -12,7 +12,7 @@ Each indexed thumbnail keeps:
 - thumbnail URL (`https://i.ytimg.com/vi/<video id>/hqdefault.jpg`)
 - SigLIP 2 embedding
 - OCR text printed on the thumbnail
-- caption and labels from Gemma 4 26B A4B (`gemma-4-26b-a4b-it`) through the Gemini API, when `GEMINI_API_KEY` is available
+- caption and labels from a vision-model fallback chain, starting with Gemini `gemini-helium`, when `GEMINI_API_KEY` or a fallback key is available
 - `curiosity_types` and `scroll_stoppers`, stored as slug arrays
 - views, upload date, duration, language, category, subscriber count
 - outlier score when the channel has enough videos
@@ -20,9 +20,9 @@ Each indexed thumbnail keeps:
 
 The outlier score is `views / median(views of about 10 recent uploads from the same channel)`.
 
-SigLIP 2 stays the image-to-search matcher. Gemma is used only to write a short caption and pick labels from a fixed list: before/after split, arrow, shocked face, money, chart, text overlay, comparison, close-up face, animal, product shot.
+SigLIP 2 stays the image-to-search matcher. A vision model writes a detailed caption and picks labels from a fixed list: before/after split, arrow, shocked face, money, chart, text overlay, comparison, close-up face, animal, product shot.
 
-If `GEMINI_API_KEY` is missing, the caption/label/tag step still runs and leaves those fields empty. It does not invent captions or tags.
+If no caption provider key is available, the caption/label/tag step still runs and leaves those fields empty. It does not invent captions or tags.
 
 Curiosity types and scroll stoppers are defined in `thumbnail_search/tag_config.py`. Stored and returned values are slugs:
 
@@ -45,7 +45,7 @@ pip install -r requirements.txt
 
 On a CUDA machine, install the matching GPU wheels for `torch` and `torchvision` instead of the CPU index.
 
-Captioning reads the Gemini key only from the server-side environment variable `GEMINI_API_KEY`. A gitignored local `.env` file is loaded if present. Copy `.env.example` and fill in values locally. Do not commit `.env`.
+Captioning reads provider keys from the server-side environment: `GEMINI_API_KEY`, and optional fallbacks `GROQ_API_KEY`, `NVIDIA_API_KEY`, and `OPENROUTER_API_KEY`. A missing fallback key skips that provider. A gitignored local `.env` file is loaded if present. Copy `.env.example` and fill in values locally. Do not commit `.env`.
 
 Optional AI rerank can use `THUMBNAIL_RERANK_API_KEY`.
 
@@ -73,7 +73,7 @@ Do not commit LanceDB files, downloaded thumbnails, model weights, search-sessio
 
 ## Index a small set
 
-The indexer downloads `ScriptSmith/sponsorblock-youtube-metadata-2024` (`video_metadata`), samples **whole channels** that have at least 10 videos, downloads each thumbnail once, embeds it with SigLIP 2, runs OCR, captions it with Gemma when a key is present, and writes LanceDB. After a thumbnail is embedded, OCRed, and indexed, the downloaded JPEG is deleted. Set `THUMBNAIL_KEEP_THUMBNAILS=1` to keep the files.
+The indexer downloads `ScriptSmith/sponsorblock-youtube-metadata-2024` (`video_metadata`), samples **whole channels** that have at least 10 videos, downloads each thumbnail once, embeds it with SigLIP 2, runs OCR, captions it with the vision fallback chain when a provider key is present, and writes LanceDB. After a thumbnail is embedded, OCRed, and indexed, the downloaded JPEG is deleted. Set `THUMBNAIL_KEEP_THUMBNAILS=1` to keep the files.
 
 ```bash
 python -m thumbnail_search index --target 3000
@@ -95,7 +95,7 @@ python -m thumbnail_search tag
 python -m thumbnail_search tag --force
 ```
 
-`caption` and `tag` both fill captions, labels, `curiosity_types`, and `scroll_stoppers`. They do not rebuild embeddings or OCR. A tqdm progress bar shows thumbnails done, remaining, and speed. Skipped and failed thumbnails count as done. Results are cached by video id so a thumbnail is not captioned twice. Rows that already have captions and tags are skipped, so a stopped run can resume. `--limit 500` captions at most 500 unfinished thumbnails, then stops. Captions and tags are written to the index in batches of `THUMBNAIL_CAPTION_BATCH_SIZE` (default 8). If the run is interrupted with Ctrl+C, the finished captions still waiting in the current batch are written before the process exits. Use `--force` after changing `tag_config.py`. Gemma requests can take about 9 to 35 seconds. HTTP 503 and other transient errors are retried with backoff.
+`caption` and `tag` both fill captions, labels, `curiosity_types`, and `scroll_stoppers`. They do not rebuild embeddings or OCR. A tqdm progress bar shows thumbnails done, remaining, and speed. Skipped and failed thumbnails count as done. A finished caption (caption plus at least one curiosity type or scroll stopper) is cached by video id and is not captioned again. Rows that already have captions and tags are skipped, so a stopped run can resume. A caption with no tags stays unfinished. `--limit 500` captions at most 500 unfinished thumbnails, then stops. Captions and tags are written to the index in batches of `THUMBNAIL_CAPTION_BATCH_SIZE` (default 8). If the run is interrupted with Ctrl+C, the finished captions still waiting in the current batch are written before the process exits. Use `--force` after changing `tag_config.py`. Each model gets two attempts for a timeout, a transport error, or HTTP 408, 429, 500, 502, 503, or 504, then the next model is tried. Any other failure moves on after one attempt. The per-attempt timeout stays 90 seconds. The chain starts at `gemini-helium` and switches provider before trying the next Google model.
 
 If a stored caption is model reasoning text, such as one starting with `The user wants`, redo those rows and their cache entries without rebuilding embeddings or OCR:
 
@@ -286,7 +286,7 @@ Defaults, both overridable:
 
 The update output reports favorite resolution, queued videos, kept outliers, and curiosity-type balance. If one curiosity type is missing from the newly kept non-favorite thumbnails, that type is listed as thin. If `GEMINI_API_KEY` is missing, the output says the type balance could not be checked.
 
-When `GEMINI_API_KEY` is available, `update-rss` also fills captions and tags for newly indexed thumbnails, then captions anything still missing. `--limit 500` indexes at most 500 new thumbnails and uses any leftover budget to caption missing rows. Overflow videos stay in the pending queue. Rows that already have captions are skipped, so a stopped run can resume.
+When a caption provider key is available, `update-rss` also fills captions and tags for newly indexed thumbnails, then captions anything still missing. `--limit 500` indexes at most 500 new thumbnails and uses any leftover budget to caption missing rows. Overflow videos stay in the pending queue. Rows that already have captions are skipped, so a stopped run can resume.
 
 The cloud jobs split that work. `python -m thumbnail_search caption-previous --limit 400` scans every indexed thumbnail and captions up to 400 that still need a caption or tags. A row with a caption but neither curiosity tags nor scroll-stopper tags is included. It does not add new thumbnails. `python -m thumbnail_search caption-uncaptioned --limit 400` captions up to 400 indexed thumbnails that are not fully captioned, and it does not scan rows that already have a caption and tags. A thumbnail is not fully captioned when its caption is empty, or when it has a caption but neither curiosity tags nor scroll-stopper tags. `python -m thumbnail_search add-thumbnails --limit 500` finds and indexes up to 500 new uploads and leaves them uncaptioned. It does not write captions or tags, and it does not caption the older uncaptioned backlog. Captioning is left to the caption jobs. The add command prints `added` and `remaining`. The caption commands print `added`, `captioned`, and `remaining`. If more remain than the cap, the run stops at the cap and reports how many are left. On GitHub Actions, these jobs also stop starting new work 20 minutes before the 6-hour timeout, flush any finished captions that are still waiting in the current batch, and print that summary. The strict uncaptioned job counts remaining rows with the same not-fully-captioned rule.
 
@@ -336,7 +336,13 @@ Add these GitHub repository secrets before the first run. Do not commit the valu
 - `R2_SECRET_ACCESS_KEY`
 - `THUMBNAIL_LANCEDB_URI`
 
-The caption and add workflows set `R2_REGION=auto` and fail if any of the five secrets is missing. The Shorts labeling workflow uses the four R2 secrets and does not need `GEMINI_API_KEY`. Secret values are not echoed.
+Optional caption fallbacks, used by the two caption workflows. If one of these secrets is missing, that provider is skipped and the job continues:
+
+- `GROQ_API_KEY`
+- `NVIDIA_API_KEY`
+- `OPENROUTER_API_KEY`
+
+The caption and add workflows set `R2_REGION=auto` and fail if any of the five required secrets is missing. The add workflow does not caption, so it does not need the fallback keys. The Shorts labeling workflow uses the four R2 secrets and does not need `GEMINI_API_KEY`. Secret values are not echoed.
 
 The daily schedule is present only as a comment and stays off. Leave it off until the captioning run on Eshan's Mac finishes, because only one writer should touch the R2 index at a time. Do not start a manual cloud run while that Mac captioning job is still writing, and do not start these cloud jobs at the same time. GitHub scheduled workflows run only from the default branch (`main`), so daily runs start only after a merge Eshan approves, and only after a schedule is enabled.
 

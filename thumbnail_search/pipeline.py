@@ -21,7 +21,12 @@ from thumbnail_search.config import (
     MIN_VIDEOS_PER_CHANNEL,
     ensure_data_dirs,
 )
-from thumbnail_search.caption import describe_thumbnail, log_caption_attempt, vision_status
+from thumbnail_search.caption import (
+    clear_caption_trace,
+    describe_thumbnail,
+    log_caption_attempt,
+    vision_status,
+)
 from thumbnail_search.dataset import load_video_metadata, sample_whole_channels
 from thumbnail_search.download import download_thumbnails
 from thumbnail_search.embed import get_embedder
@@ -103,6 +108,7 @@ def index_videos(
             raise RuntimeError(f"Embedding failed: {exc}") from exc
 
         for offset, (video, embedding, path) in enumerate(zip(chunk, embeddings, chunk_paths)):
+            clear_caption_trace()
             if deadline_reached(deadline):
                 stopped_for_time = True
                 deferred_for_time.extend(item["video_id"] for item in chunk[offset:])
@@ -273,7 +279,7 @@ def caption_indexed_thumbnails(
 ) -> dict[str, Any]:
     """Fill captions, labels, curiosity types, and scroll stoppers on indexed rows.
 
-    Does not rebuild embeddings or OCR. Without GEMINI_API_KEY the tag fields stay empty.
+    Does not rebuild embeddings or OCR. Without a caption provider key the tag fields stay empty.
     Rows that already have captions and tags are skipped, so a stopped run can resume.
     `limit` caps how many unfinished rows this call will try.
     `video_ids` restricts captioning to those indexed rows.
@@ -283,7 +289,12 @@ def caption_indexed_thumbnails(
     """
     if limit is not None and limit < 1:
         raise ValueError("limit must be at least 1")
-    from thumbnail_search.caption import describe_thumbnail, log_caption_attempt, vision_status
+    from thumbnail_search.caption import (
+        clear_caption_trace,
+        describe_thumbnail,
+        log_caption_attempt,
+        vision_status,
+    )
     from thumbnail_search.download import download_thumbnail, thumbnail_path
     from thumbnail_search.store import finalize_writes, table_exists, update_captions
 
@@ -334,6 +345,7 @@ def caption_indexed_thumbnails(
     try:
         progress = "Captioning uncaptioned thumbnails" if only_unfinished else "Captioning thumbnails"
         for row in tqdm(rows, desc=progress, unit="thumbnail"):
+            clear_caption_trace()
             video_id = row["video_id"]
             if not row_needs_caption(row) and not force:
                 skipped += 1
@@ -527,7 +539,7 @@ def caption_uncaptioned_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT) -> dict[
 
 
 def tag_indexed_thumbnails(force: bool = False, limit: int | None = None) -> dict[str, Any]:
-    """Re-run Gemma tagging on thumbnails already indexed."""
+    """Re-run captioning on thumbnails already indexed."""
     return caption_indexed_thumbnails(force=force, limit=limit)
 
 
@@ -553,6 +565,7 @@ def redo_reasoning_captions() -> dict[str, Any]:
     failures = 0
     pending_updates = []
     for video_id in sorted(bad_ids):
+        clear_caption_trace()
         started = time.perf_counter()
         delete_cached_caption(video_id)
         if not status.get("available"):
