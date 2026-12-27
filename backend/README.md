@@ -8,7 +8,7 @@ A query such as `black cat` or `before and after split` is embedded with SigLIP 
 
 Each indexed thumbnail keeps:
 
-- video id, title, channel, channel id
+- video id, title, channel, channel handle (`@name`), channel id
 - thumbnail URL (`https://i.ytimg.com/vi/<video id>/hqdefault.jpg`)
 - SigLIP 2 embedding
 - OCR text printed on the thumbnail
@@ -165,6 +165,7 @@ Response:
       "video_id": "dQw4w9WgXcQ",
       "title": "Video title",
       "channel": "Channel name",
+      "channel_handle": "@channel",
       "channel_id": "UC123",
       "is_short": null,
       "views": 1234567,
@@ -234,7 +235,7 @@ The first response uses the same shape as search: `{ "search_id", "next_cursor",
 
 Only JPG, PNG, and WebP are accepted. The type is checked from the file content, not the filename. The size cap is 8 MB. An unsupported or non-image file returns HTTP 415 with `"error": "unsupported_image_type"`. A file over the cap returns HTTP 413 with `"error": "image_too_large"`. The uploaded file is deleted right after embedding, including on errors, and it is never added to the index. Upload search only reads the index.
 
-Every search, similar, image-search, and channel result includes `channel_id` and `is_short`. `is_short` is `true`, `false`, or `null` when the flag is unknown. If the index does not have an `is_short` column yet, reads treat the flag as unknown and do not rewrite the table.
+Every search, similar, image-search, and channel result includes `channel_id`, `channel_handle`, and `is_short`. `channel_handle` is the YouTube `@tag`, or `null` when that row has not been filled yet. `is_short` is `true`, `false`, or `null` when the flag is unknown. If the index does not have an `is_short` or `channel_handle` column yet, reads treat the missing value as unknown and do not rewrite the table.
 
 ### Channel view
 
@@ -245,7 +246,7 @@ GET /api/channel?channel_id=<channel id>&limit=36&sort=newest|views|outlier
 GET /api/channel?cursor=<search_id>:<offset>&limit=36
 ```
 
-The response uses the same paging as search: `{ "search_id", "next_cursor", "results" }`, plus `"channel"` with the channel name. The default sort is newest first. `views` sorts by views, and `outlier` sorts by `outlier_score`. Only that channel's indexed thumbnails are returned. An expired cursor returns HTTP 410. `is_short=true|false` can narrow the list.
+The response uses the same paging as search: `{ "search_id", "next_cursor", "results" }`, plus `"channel"` with the channel name and `"channel_handle"` with the `@tag` when a row has one. The default sort is newest first. `views` sorts by views, and `outlier` sorts by `outlier_score`. Only that channel's indexed thumbnails are returned. An expired cursor returns HTTP 410. `is_short=true|false` can narrow the list.
 
 The UI can lazy-load thumbnail images from YouTube and request the next page before the user reaches the bottom. The backend returns a stable ordered page and the next cursor. Score ties break by video ID, and duplicate videos are removed.
 
@@ -278,12 +279,16 @@ Search-path tuning, all overridable by environment: `THUMBNAIL_VECTOR_CANDIDATES
 
 ## New uploads
 
-Tracked channel ids are saved after indexing. Favorite channels are listed in `favorites.txt`, one channel name, handle, or link per line. Comments start with `#`. The daily update resolves each line to a channel ID and caches the resolution in `data/favorites_cache.json`. Adding a line is enough; no code change is required.
+Tracked channel ids are saved after indexing. Favorite channels are listed in `favorites.txt`, one YouTube handle (`@name`), channel ID, or channel link per line. Comments start with `#`. A display name is resolved only when exactly one channel has that exact title. If several channels share the name, the line is skipped and reported, and it is not used to pick a channel. A handle or channel ID is never looked up by display name. The resolved row stores the channel ID and the `@handle`. The daily update caches that resolution in `data/favorites_cache.json`. Adding a line is enough; no code change is required.
+
+New thumbnails are read from `https://www.youtube.com/feeds/videos.xml?channel_id=<channel id>` after the handle or link has been turned into a channel ID. The channel ID stays the feed key because it is already unique. Each newly indexed row stores the display name, the channel ID, and `channel_handle`.
 
 ```bash
 python -m thumbnail_search resolve-favorites
 python -m thumbnail_search update-rss
 ```
+
+`resolve-favorites` prints the resolved channel IDs and handles, and lists any favorite line it skipped.
 
 Favorite channels keep every new upload. Other tracked channels are queued until views settle, then kept only if the outlier score is above the cutoff.
 
@@ -301,6 +306,16 @@ The cloud jobs split that work. `python -m thumbnail_search caption-previous --l
 The daily update fills `is_short` for new uploads. A video is a Short only when `https://www.youtube.com/shorts/<video id>` resolves as a Short. Duration is not used, because Shorts can be up to 3 minutes and RSS rows store duration as empty.
 
 Feeds are read from `https://www.youtube.com/feeds/videos.xml?channel_id=<channel id>`. Search results load thumbnail images from YouTube.
+
+### Channel handle backfill
+
+Existing rows can be filled later with:
+
+```bash
+python -m thumbnail_search backfill-handles
+```
+
+The command adds a nullable `channel_handle` column when it is missing, without rewriting embeddings, OCR, or captions. It then looks up each channel at `https://www.youtube.com/channel/<channel id>` and writes the `@handle`. It does not search by display name. Rows that already have a handle are skipped unless `--force` is passed. A channel ID with no handle on the page is reported and left empty. The command does not delete rows and it does not rebuild the vector index. It is not part of Add new thumbnails or the cloud workflows. Do not run it while another job is writing the index.
 
 ### Shorts backfill
 

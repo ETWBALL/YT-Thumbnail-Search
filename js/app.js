@@ -157,6 +157,7 @@ const state = {
   imagePreview: "",
   channelId: "",
   channelName: "",
+  channelHandle: "",
   sort: "match",
   rerank: false,
   filtersOpen: false,
@@ -471,12 +472,20 @@ function renderTagRow(wrap, container, slugs, field, extraClass) {
   }
 }
 
+function channelLabel(result) {
+  const name = result?.channel || "";
+  const handle = result?.channel_handle || "";
+  if (name && handle) return `${name} (${handle})`;
+  return name || handle;
+}
+
 function updateMeta() {
   const count = state.results.length;
   channelNote.hidden = !state.channelId;
   if (state.channelId) {
     const name = state.channelName || "this channel";
-    resultMeta.textContent = `${name} · ${count} thumbnail${count === 1 ? "" : "s"}`;
+    const handle = state.channelHandle ? ` (${state.channelHandle})` : "";
+    resultMeta.textContent = `${name}${handle} · ${count} thumbnail${count === 1 ? "" : "s"}`;
     return;
   }
   if (state.similarId || state.imageSearch) {
@@ -533,7 +542,7 @@ function openDetail(result) {
   detailImage.src = thumbnailUrl(result.video_id);
   detailImage.alt = result.title;
   detailTitle.textContent = result.title;
-  detailChannel.textContent = result.channel || "";
+  detailChannel.textContent = channelLabel(result) || "";
   detailViews.textContent = formatViews(result.views);
   detailMatch.textContent = reasonLabels(result).join(" · ");
   const ocr = result.ocr_text || "No OCR text returned for this thumbnail.";
@@ -659,7 +668,7 @@ function createCard(result, { savedGroupId = "" } = {}) {
 
   const meta = document.createElement("p");
   meta.className = "card-meta";
-  meta.textContent = [result.channel, formatViews(result.views)]
+  meta.textContent = [channelLabel(result), formatViews(result.views)]
     .filter(Boolean)
     .join(" · ");
 
@@ -1010,10 +1019,11 @@ async function runSimilar(videoId, title = "") {
 function clearChannel() {
   state.channelId = "";
   state.channelName = "";
+  state.channelHandle = "";
   channelNote.hidden = true;
 }
 
-async function runChannel(channelId, channelName = "") {
+async function runChannel(channelId, channelName = "", channelHandle = "") {
   if (!channelId) {
     setStatus("This thumbnail has no channel id, so the channel view cannot open.", "error");
     return;
@@ -1023,6 +1033,7 @@ async function runChannel(channelId, channelName = "") {
   setUploadError("");
   state.channelId = channelId;
   state.channelName = channelName;
+  state.channelHandle = channelHandle || "";
   state.query = "";
   state.similarId = "";
   state.similarTitle = "";
@@ -1071,6 +1082,7 @@ async function startSearch() {
       state.channelName = payload.channel;
       if (state.channelId) input.value = `Channel: ${payload.channel}`;
     }
+    if (payload.channel_handle) state.channelHandle = payload.channel_handle;
     appendResults(payload.results || []);
 
     if (!state.results.length) {
@@ -1488,7 +1500,9 @@ thumbMenu.addEventListener("click", (event) => {
   hideThumbMenu();
   logResultFeedback(button.dataset.action, result);
   if (button.dataset.action === "similar") runSimilar(result.video_id, result.title);
-  if (button.dataset.action === "channel") runChannel(result.channel_id, result.channel);
+  if (button.dataset.action === "channel") {
+    runChannel(result.channel_id, result.channel, result.channel_handle);
+  }
   if (button.dataset.action === "details") openDetail(result);
 });
 

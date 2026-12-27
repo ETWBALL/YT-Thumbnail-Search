@@ -8,10 +8,11 @@ from typing import Any, Iterable
 from thumbnail_search import config
 from thumbnail_search.config import ensure_data_dirs
 from thumbnail_search.favorites import parse_favorites, resolve_favorites
+from thumbnail_search.handles import handle_key
 from thumbnail_search.language import (
     detect_channel_language,
     detect_row_language,
-    favorite_name_keys,
+    favorite_handle_keys,
     is_english_channel,
     is_english_language,
     is_explicit_english,
@@ -38,19 +39,28 @@ def load_favorite_sets(
     *,
     favorite_ids: set[str] | None = None,
     favorite_names: set[str] | None = None,
+    favorite_handles: set[str] | None = None,
     resolve: bool = True,
 ) -> tuple[set[str], set[str]]:
-    names = set(favorite_names or ())
-    names |= favorite_name_keys(parse_favorites())
+    """Return favorite channel IDs and handle keys.
+
+    Display names are not identifiers. ``favorite_names`` only contributes
+    values that are already ``@handles`` or handle URLs.
+    """
+    handles = set(favorite_handles or ()) | favorite_handle_keys(parse_favorites())
+    for value in favorite_names or ():
+        key = handle_key(value)
+        if key:
+            handles.add(key)
     ids = set(favorite_ids or ())
     if resolve and not favorite_ids:
         resolved = resolve_favorites()
         ids |= {channel_id for channel_id in resolved.get("channel_ids") or [] if channel_id}
         for item in resolved.get("resolved") or []:
-            title = (item.get("title") or "").strip()
-            if title:
-                names.add(title.lower())
-    return ids, names
+            key = handle_key(item.get("handle"))
+            if key:
+                handles.add(key)
+    return ids, handles
 
 
 def classify_non_english_index(
@@ -58,8 +68,14 @@ def classify_non_english_index(
     *,
     favorite_ids: set[str] | None = None,
     favorite_names: set[str] | None = None,
+    favorite_handles: set[str] | None = None,
 ) -> dict[str, Any]:
     """Identify non-English channels/videos while preserving every favorite channel."""
+    handles = set(favorite_handles or ())
+    for value in favorite_names or ():
+        key = handle_key(value)
+        if key:
+            handles.add(key)
     by_channel: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
         channel_id = row.get("channel_id")
@@ -75,11 +91,16 @@ def classify_non_english_index(
 
     for channel_id, channel_rows in by_channel.items():
         channel_name = _channel_label(channel_rows, channel_id)
+        channel_handle = next(
+            (row.get("channel_handle") for row in channel_rows if row.get("channel_handle")),
+            None,
+        )
         if is_favorite_channel(
             channel_id=channel_id,
             channel_name=channel_name,
+            channel_handle=channel_handle,
             favorite_ids=favorite_ids,
-            favorite_names=favorite_names,
+            favorite_handles=handles,
         ):
             favorite_channel_ids.add(channel_id)
             preserved_favorite_uploads += len(channel_rows)
@@ -170,29 +191,39 @@ def prune_non_english(
     dry_run: bool = True,
     favorite_ids: set[str] | None = None,
     favorite_names: set[str] | None = None,
+    favorite_handles: set[str] | None = None,
     resolve_favorites_network: bool = True,
 ) -> dict[str, Any]:
     """Remove non-English channels/thumbnails from the index.
 
     Favorite channels from favorites.txt are always kept, including every upload.
+    A favorite is identified by channel ID or @handle, not by display name.
     """
     if not table_exists():
         raise RuntimeError("Index is not built yet")
 
-    fav_ids, fav_names = load_favorite_sets(
+    fav_ids, fav_handles = load_favorite_sets(
         favorite_ids=favorite_ids,
         favorite_names=favorite_names,
+        favorite_handles=favorite_handles,
         resolve=resolve_favorites_network and favorite_ids is None,
     )
 
     table = open_table()
+    columns = ["video_id", "title", "channel", "channel_id", "language", "ocr_text"]
+    if "channel_handle" in {field.name for field in table.schema}:
+        columns.append("channel_handle")
     rows = (
         table.search()
-        .select(["video_id", "title", "channel", "channel_id", "language", "ocr_text"])
+        .select(columns)
         .limit(table.count_rows())
         .to_list()
     )
-    plan = classify_non_english_index(rows, favorite_ids=fav_ids, favorite_names=fav_names)
+    plan = classify_non_english_index(
+        rows,
+        favorite_ids=fav_ids,
+        favorite_handles=fav_handles,
+    )
     deleted = 0
     if not dry_run and plan["video_ids_to_delete"]:
         deleted = delete_video_ids(plan["video_ids_to_delete"])

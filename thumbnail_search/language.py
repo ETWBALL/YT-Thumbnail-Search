@@ -6,6 +6,8 @@ from typing import Any, Iterable
 
 from langdetect import DetectorFactory, LangDetectException, detect_langs
 
+from thumbnail_search.handles import HANDLE_BODY_RE, handle_key, normalize_handle
+
 # Deterministic langdetect results across runs.
 DetectorFactory.seed = 0
 
@@ -285,33 +287,72 @@ def annotate_detected_english(row: dict[str, Any], *, channel_language: str | No
     return video
 
 
-def favorite_name_keys(entries: Iterable[str]) -> set[str]:
+def _bare_handle_key(value: Any) -> str | None:
+    """Accept an already-normalized handle key (no ``@``, no spaces)."""
+    text = _as_text(value)
+    if not text or text.startswith("@") or " " in text:
+        return None
+    if not HANDLE_BODY_RE.fullmatch(text):
+        return None
+    return text.lower()
+
+
+def favorite_handle_keys(entries: Iterable[str]) -> set[str]:
+    """Handle keys from ``@handle`` lines and channel URLs that contain one.
+
+    Display names are not included, including a single word such as ``GEN``.
+    A shared channel name must not mark every channel with that name as a favorite.
+    """
     keys: set[str] = set()
     for entry in entries:
-        text = _as_text(entry)
-        if not text:
-            continue
-        keys.add(text.lower())
-        if text.startswith("@"):
-            keys.add(text[1:].lower())
-        else:
-            keys.add(f"@{text.lower()}")
+        key = handle_key(entry)
+        if key:
+            keys.add(key)
     return keys
+
+
+def favorite_name_keys(entries: Iterable[str]) -> set[str]:
+    """Backward-compatible name. Returns handle keys, not display names."""
+    return favorite_handle_keys(entries)
 
 
 def is_favorite_channel(
     *,
     channel_id: str | None,
     channel_name: str | None = None,
+    channel_handle: str | None = None,
     favorite_ids: set[str] | None = None,
     favorite_names: set[str] | None = None,
+    favorite_handles: set[str] | None = None,
 ) -> bool:
+    """True when the channel ID or @handle is a favorite.
+
+    ``channel_name`` is ignored. Display names are not identifiers.
+    ``favorite_names`` only contributes values that are already ``@handles``
+    or handle URLs.
+    """
+    del channel_name
     if channel_id and favorite_ids and channel_id in favorite_ids:
         return True
-    name = _as_text(channel_name).lower()
-    if name and favorite_names and name in favorite_names:
-        return True
-    return False
+    keys: set[str] = set()
+    for value in favorite_handles or ():
+        key = handle_key(value) or _bare_handle_key(value)
+        if key:
+            keys.add(key)
+    for value in favorite_names or ():
+        key = handle_key(value)
+        if key:
+            keys.add(key)
+    row_key = handle_key(channel_handle)
+    return bool(row_key and row_key in keys)
+
+
+def _first_handle(rows: list[dict[str, Any]]) -> str | None:
+    for row in rows:
+        handle = normalize_handle(row.get("channel_handle"))
+        if handle:
+            return handle
+    return None
 
 
 def filter_english_videos(
@@ -320,9 +361,11 @@ def filter_english_videos(
     *,
     favorite_ids: set[str] | None = None,
     favorite_names: set[str] | None = None,
+    favorite_handles: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Keep English videos; always keep every upload from favorite channels.
 
+    A channel is a favorite by channel ID or @handle, not by display name.
     Intended for RSS / add-thumbnails before download or caption spend.
     """
     if not videos:
@@ -333,11 +376,14 @@ def filter_english_videos(
         (row.get("channel") for row in existing_channel if row.get("channel")),
         "",
     )
+    channel_handle = _first_handle(videos) or _first_handle(existing_channel)
     if is_favorite_channel(
         channel_id=channel_id,
         channel_name=channel_name,
+        channel_handle=channel_handle,
         favorite_ids=favorite_ids,
         favorite_names=favorite_names,
+        favorite_handles=favorite_handles,
     ):
         channel_lang = detect_channel_language(existing_channel + videos)
         return [annotate_detected_english(video, channel_language=channel_lang) for video in videos]

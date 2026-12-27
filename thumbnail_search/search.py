@@ -28,6 +28,7 @@ from thumbnail_search.query_parse import (
 from thumbnail_search.ranking import dedupe_videos, diversify_channels, merge_hybrid_results
 from thumbnail_search.rerank import rerank_results
 from thumbnail_search.sessions import SearchExpired, decode_cursor, encode_cursor, load_search, save_search
+from thumbnail_search.handles import normalize_handle
 from thumbnail_search.shorts import normalize_is_short
 from thumbnail_search.store import (
     browse_search,
@@ -47,6 +48,7 @@ RESULT_FIELDS = [
     "title",
     "channel",
     "channel_id",
+    "channel_handle",
     "thumbnail_url",
     "views",
     "ocr_text",
@@ -175,6 +177,7 @@ def _public_result(row: dict[str, Any]) -> dict[str, Any]:
     if result.get("caption") is None:
         result["caption"] = ""
     result["channel_id"] = row.get("channel_id")
+    result["channel_handle"] = normalize_handle(row.get("channel_handle"))
     result["is_short"] = normalize_is_short(row.get("is_short"))
     return result
 
@@ -219,6 +222,7 @@ def _page_from_session(
     if session.get("channel") is not None or session.get("channel_id"):
         payload["channel"] = session.get("channel")
         payload["channel_id"] = session.get("channel_id")
+        payload["channel_handle"] = session.get("channel_handle")
     return payload
 
 
@@ -233,6 +237,7 @@ def _save_ranked_session(
     exclude: set[str],
     channel: str | None = None,
     channel_id: str | None = None,
+    channel_handle: str | None = None,
 ) -> dict[str, Any]:
     filtered = [row for row in ranked if row["video_id"] not in exclude]
     scores = {}
@@ -262,6 +267,7 @@ def _save_ranked_session(
         "scores": scores,
         "channel": channel,
         "channel_id": channel_id,
+        "channel_handle": normalize_handle(channel_handle),
     }
     search_id = save_search(payload)
     payload["search_id"] = search_id
@@ -294,6 +300,7 @@ def _first_page(session: dict[str, Any], limit: int) -> dict[str, Any]:
     if session.get("channel") is not None or session.get("channel_id"):
         payload["channel"] = session.get("channel")
         payload["channel_id"] = session.get("channel_id")
+        payload["channel_handle"] = session.get("channel_handle")
     return payload
 
 
@@ -648,6 +655,7 @@ def search_channel(
     if not rows:
         raise KeyError(channel_id)
     channel_name = next((row.get("channel") for row in rows if row.get("channel")), None)
+    channel_handle = next((normalize_handle(row.get("channel_handle")) for row in rows if row.get("channel_handle")), None)
     ranked = apply_filters(rows, filters)
     ranked = apply_channel_sort(ranked, sort)
     ranked = dedupe_videos(ranked)
@@ -668,6 +676,7 @@ def search_channel(
         exclude=excluded,
         channel=channel_name,
         channel_id=channel_id,
+        channel_handle=channel_handle,
     )
     session["query_ms"] = round((time.perf_counter() - started) * 1000, 3)
     session["timings_ms"] = {"total": session["query_ms"]}

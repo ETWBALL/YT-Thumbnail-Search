@@ -184,10 +184,10 @@ def test_add_thumbnails_does_not_caption_after_indexing(monkeypatch):
     assert summary["result_summary"] == "Add new thumbnails: added 1, remaining 0 new uploads"
 
 
-def test_add_thumbnails_default_limit_is_500():
+def test_add_thumbnails_default_limit_is_5000():
     from thumbnail_search.config import ADD_THUMBNAILS_LIMIT
 
-    assert ADD_THUMBNAILS_LIMIT == 500
+    assert ADD_THUMBNAILS_LIMIT == 5000
 
 
 def test_index_videos_caption_false_leaves_rows_uncaptioned(caption_store, monkeypatch):
@@ -713,13 +713,13 @@ def test_split_workflows_are_manual_share_concurrency_and_keep_the_cap():
     assert "name: Add new thumbnails" in add
     assert "caption-uncaptioned" not in caption
     assert "caption-previous" not in "\n".join(_active_lines(uncaptioned))
-    assert "- name: Add up to 500 new thumbnails" in add
+    assert "- name: Add up to 5,000 new thumbnails" in add
     assert "Add and caption" not in add
 
     for text, command in (
         (caption, "python -m thumbnail_search caption-previous --limit 400"),
         (uncaptioned, "python -m thumbnail_search caption-uncaptioned --limit 400"),
-        (add, "python -m thumbnail_search add-thumbnails --limit 500"),
+        (add, "python -m thumbnail_search add-thumbnails --limit 5000"),
     ):
         active = "\n".join(_active_lines(text))
         assert "workflow_dispatch:" in active

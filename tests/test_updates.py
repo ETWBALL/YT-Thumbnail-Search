@@ -19,8 +19,12 @@ def test_favorites_parsing_skips_comments_and_blanks(tmp_path):
 
 
 def test_ambiguous_name_is_not_guessed():
+    def fetch_url(url):
+        raise AssertionError(f"display name must not be fetched as a handle: {url}")
+
     result = resolve_entry(
         "Tuan Le",
+        fetch_url=fetch_url,
         search=lambda query: [
             {"channel_id": "UC9ToDNiiWr_OHI81tTYLdOg", "title": "Tuan Le"},
             {"channel_id": "UCsLZ1pt1iylX_mySiat61uA", "title": "Tuan Le"},
@@ -28,7 +32,9 @@ def test_ambiguous_name_is_not_guessed():
     )
     assert result["status"] == "unresolved"
     assert result["channel_id"] is None
+    assert result["handle"] is None
     assert result["uncertain"] is True
+    assert "ambiguous" in result["reason"]
 
 
 def test_favorite_uploads_are_all_kept():

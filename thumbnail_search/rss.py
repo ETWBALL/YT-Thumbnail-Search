@@ -11,14 +11,15 @@ import httpx
 
 from thumbnail_search.caption import vision_available
 from thumbnail_search.config import (
+    ADD_THUMBNAILS_LIMIT,
     CHANNELS_PATH,
     OUTLIER_CUTOFF,
     RSS_INTERVAL_HOURS,
     VIEW_SETTLE_DAYS,
 )
-from thumbnail_search.favorites import parse_favorites, resolve_favorites
-from thumbnail_search.config import ADD_THUMBNAILS_LIMIT
-from thumbnail_search.language import favorite_name_keys, filter_english_videos
+from thumbnail_search.favorites import handles_from_resolved, parse_favorites, resolve_favorites
+from thumbnail_search.handles import lookup_handle_by_channel_id, normalize_handle
+from thumbnail_search.language import favorite_handle_keys, filter_english_videos
 from thumbnail_search.pipeline import (
     caption_indexed_thumbnails,
     count_unfinished_captions,
@@ -97,7 +98,7 @@ def fetch_channel_feed(channel_id: str) -> list[dict[str, Any]]:
             }
         )
     if videos:
-        return videos
+        return _attach_handle(videos, channel_id, root)
 
     parsed = feedparser.parse(response.content)
     for entry in parsed.entries:
@@ -120,6 +121,38 @@ def fetch_channel_feed(channel_id: str) -> list[dict[str, Any]]:
                 "source": "rss",
             }
         )
+    return _attach_handle(videos, channel_id, root)
+
+
+def _feed_handle(root: ElementTree.Element) -> str | None:
+    for link in root.findall(f"{ATOM}link"):
+        handle = normalize_handle(link.attrib.get("href"))
+        if handle:
+            return handle
+    author_uri = root.findtext(f"{ATOM}author/{ATOM}uri")
+    return normalize_handle(author_uri)
+
+
+def _attach_handle(
+    videos: list[dict[str, Any]],
+    channel_id: str,
+    root: ElementTree.Element | None = None,
+) -> list[dict[str, Any]]:
+    """Set channel_handle from the feed URL or a channel-ID lookup.
+
+    The lookup uses the channel ID only. It does not search by display name.
+    """
+    handle = _feed_handle(root) if root is not None else None
+    if not handle:
+        try:
+            handle = lookup_handle_by_channel_id(channel_id)
+        except Exception:
+            handle = None
+    handle = normalize_handle(handle)
+    if handle:
+        for video in videos:
+            if not video.get("channel_handle"):
+                video["channel_handle"] = handle
     return videos
 
 
@@ -153,11 +186,12 @@ def update_from_rss(
         raise ValueError("limit must be at least 1")
     favorites = resolve_favorites()
     favorite_ids = set(favorites.get("channel_ids") or [])
-    favorite_names = favorite_name_keys(parse_favorites())
-    for item in favorites.get("resolved") or []:
-        title = (item.get("title") or "").strip()
-        if title:
-            favorite_names.add(title.lower())
+    known_handles = handles_from_resolved(favorites.get("resolved"))
+    favorite_handles = favorite_handle_keys(parse_favorites())
+    for handle in known_handles.values():
+        key = normalize_handle(handle)
+        if key:
+            favorite_handles.add(key[1:].lower())
     tracked = list(dict.fromkeys((channel_ids or load_tracked_channels()) + list(favorite_ids)))
     known = existing_video_ids()
     pending = load_pending()
@@ -176,13 +210,17 @@ def update_from_rss(
     newly_queued: list[dict[str, Any]] = []
     latest_by_id: dict[str, dict[str, Any]] = {}
     for channel_id, feed_videos in feeds.items():
+        known_handle = known_handles.get(channel_id)
+        if known_handle:
+            for video in feed_videos:
+                video["channel_handle"] = known_handle
         existing_channel = fetch_channel_videos(channel_id) if known else []
         enriched = [_enrich(video, existing_channel) for video in feed_videos]
         filtered = filter_english_videos(
             enriched,
             existing_channel,
             favorite_ids=favorite_ids,
-            favorite_names=favorite_names,
+            favorite_handles=favorite_handles,
         )
         skipped_non_english += max(0, len(enriched) - len(filtered))
         for video in filtered:
@@ -216,7 +254,7 @@ def update_from_rss(
             channel_pending,
             existing_channel,
             favorite_ids=favorite_ids,
-            favorite_names=favorite_names,
+            favorite_handles=favorite_handles,
         )
         skipped_non_english += max(0, len(channel_pending) - len(filtered_pending))
         refreshed_pending.extend(filtered_pending)
@@ -310,6 +348,10 @@ def update_from_rss(
         storage_error = str(exc)
 
     added = int(indexed.get("indexed_now", 0) or 0)
+    skipped_favorites = [
+        {"entry": item.get("entry"), "reason": item.get("reason")}
+        for item in (favorites.get("unresolved") or [])
+    ]
     remaining_uncaptioned_new = 0
     if caption_new_only:
         captioned = 0
@@ -326,6 +368,9 @@ def update_from_rss(
         remaining_kind = "uncaptioned thumbnails"
         action = "update-rss"
         result_summary = _result_summary("Update thumbnails", added, captioned, remaining, remaining_kind)
+    if skipped_favorites:
+        skipped_names = ", ".join(item["entry"] for item in skipped_favorites if item.get("entry"))
+        result_summary = f"{result_summary}; skipped favorites: {skipped_names}"
 
     summary = stats()
     summary.update(
@@ -333,6 +378,7 @@ def update_from_rss(
             "action": action,
             "checked_channels": len(tracked),
             "favorite_channels": favorites,
+            "skipped_favorites": skipped_favorites,
             "favorite_uploads_kept": len(favorite_new),
             "queued_for_settle": len(newly_queued),
             "waiting_for_views": len(waiting),

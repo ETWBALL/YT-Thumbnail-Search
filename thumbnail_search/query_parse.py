@@ -7,7 +7,7 @@ General-purpose syntax, independent of any one topic or channel:
     ocr:free                     term that must appear in OCR text
     ocr:"before after"           exact OCR phrase
     title:challenge              term that must appear in the video title
-    channel:"Some Channel"       channel name (or channel_id) must match
+    channel:"Some Channel"       channel name, @handle, or channel_id must match
     caption:split                term that must appear in the caption
     label:money                  term that must appear in the labels
     type:story                   curiosity-type filter
@@ -101,7 +101,7 @@ def _row_field_text(row: dict[str, Any], field_name: str) -> str:
     if field_name == "title":
         return str(row.get("title") or "")
     if field_name == "channel":
-        return f"{row.get('channel') or ''} {row.get('channel_id') or ''}"
+        return f"{row.get('channel') or ''} {row.get('channel_id') or ''} {row.get('channel_handle') or ''}"
     if field_name == "caption":
         return str(row.get("caption") or "")
     if field_name == "label":

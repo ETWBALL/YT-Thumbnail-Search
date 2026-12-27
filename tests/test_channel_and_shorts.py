@@ -167,9 +167,11 @@ def test_channel_view_lists_one_channel_and_pages(local_api):
     assert first.status_code == 200
     payload = first.json()
     assert payload["channel"] == "Channel A"
+    assert payload.get("channel_handle") is None
     assert set(payload) >= {"search_id", "next_cursor", "results", "channel"}
     assert [row["video_id"] for row in payload["results"]] == ["new", "mid"]
     assert all(row["channel_id"] == "UCA" for row in payload["results"])
+    assert all(row["channel_handle"] is None for row in payload["results"])
     assert all("is_short" in row for row in payload["results"])
     assert payload["next_cursor"]
 

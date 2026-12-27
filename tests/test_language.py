@@ -121,5 +121,19 @@ def test_annotate_sets_en_when_confident():
 
 def test_favorite_channel_helper():
     assert is_favorite_channel(channel_id="UCfav", favorite_ids={"UCfav"}) is True
-    assert is_favorite_channel(channel_id="UCx", channel_name="Mark Rober", favorite_names={"mark rober"}) is True
+    assert is_favorite_channel(
+        channel_id="UCdev",
+        channel_name="Someone Else",
+        channel_handle="@itsdevanna",
+        favorite_handles={"itsdevanna"},
+    ) is True
+    assert is_favorite_channel(
+        channel_id="UCother",
+        channel_name="DevAnna",
+        channel_handle="@someoneelse",
+        favorite_ids={"UCdev"},
+        favorite_handles={"itsdevanna"},
+        favorite_names={"devanna", "DevAnna"},
+    ) is False
+    assert is_favorite_channel(channel_id="UCx", channel_name="Mark Rober", favorite_names={"mark rober"}) is False
     assert is_favorite_channel(channel_id="UCx", channel_name="Other", favorite_ids=set(), favorite_names=set()) is False

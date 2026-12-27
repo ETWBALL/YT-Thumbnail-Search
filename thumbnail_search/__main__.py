@@ -114,6 +114,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     shorts_parser.add_argument("--force", action="store_true", help="Recheck rows that already have is_short")
 
+    handles_parser = sub.add_parser(
+        "backfill-handles",
+        help=(
+            "Fill channel_handle on existing rows by channel ID. "
+            "Does not search by display name, delete rows, or rebuild the index."
+        ),
+    )
+    handles_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Look up handles again for rows that already have one",
+    )
+
     prune_parser = sub.add_parser(
         "prune-non-english",
         help="Delete non-English channels and thumbnails from the index (favorite channels are always kept)",
@@ -272,6 +285,14 @@ def main(argv: list[str] | None = None) -> int:
         summary = backfill_is_short(force=args.force)
         print(json.dumps(summary, indent=2))
         print(format_shorts_summary(summary))
+        return 0
+
+    if args.command == "backfill-handles":
+        from thumbnail_search.handles import backfill_channel_handles, format_handles_summary
+
+        summary = backfill_channel_handles(force=args.force)
+        print(json.dumps(summary, indent=2))
+        print(format_handles_summary(summary))
         return 0
 
     if args.command == "prune-non-english":

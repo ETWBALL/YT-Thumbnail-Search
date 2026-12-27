@@ -9,6 +9,7 @@ from thumbnail_search.query_parse import (
     apply_query_constraints,
     merge_parsed_filters,
     parse_query,
+    row_matches_query,
 )
 from thumbnail_search.relevance_eval import evaluate, ndcg_at_k, precision_at_k
 
@@ -28,6 +29,24 @@ def test_parse_query_channel_quoted_and_unknown_field():
     parsed = parse_query('channel:"Some Channel" ratio:16:9')
     assert parsed.field_terms == {"channel": ["Some Channel"]}
     assert "ratio:16:9" in parsed.text
+
+
+def test_channel_operator_matches_handle_not_a_shared_display_name():
+    parsed = parse_query("channel:@itsdevanna")
+    right = {
+        "channel": "DevAnna",
+        "channel_id": "UCdev",
+        "channel_handle": "@itsdevanna",
+        "ocr_text": "",
+    }
+    wrong = {
+        "channel": "DevAnna",
+        "channel_id": "UCother",
+        "channel_handle": "@otherdevanna",
+        "ocr_text": "",
+    }
+    assert row_matches_query(right, parsed) is True
+    assert row_matches_query(wrong, parsed) is False
 
 
 def test_operator_only_query_has_no_search_text():
