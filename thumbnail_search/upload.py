@@ -79,3 +79,47 @@ def delete_upload(path: Path | None) -> None:
         path.unlink(missing_ok=True)
     except OSError:
         pass
+
+
+def normalize_upload_image(path: Path) -> Path:
+    """Return a thumbnail-shaped copy: white background, 16:9, <=1280px wide.
+
+    Uploads are often screenshots or drafts with transparency. Compositing
+    alpha on white (instead of PIL's default black), center-cropping to
+    16:9 when the aspect is far off, and downscaling makes the embedding
+    comparable to indexed 16:9 thumbnails.
+    """
+    with Image.open(path) as image:
+        image.load()
+        if image.mode in {"RGBA", "LA", "PA"} or (
+            image.mode == "P" and "transparency" in image.info
+        ):
+            rgba = image.convert("RGBA")
+            background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            image = Image.alpha_composite(background, rgba).convert("RGB")
+        else:
+            image = image.convert("RGB")
+
+        width, height = image.size
+        aspect = width / height if height else 16 / 9
+        target = 16 / 9
+        if aspect < 1.6 or aspect > 1.95:
+            if aspect > target:
+                new_width = int(height * target)
+                left = (width - new_width) // 2
+                image = image.crop((left, 0, left + new_width, height))
+            else:
+                new_height = int(width / target)
+                top = (height - new_height) // 2
+                image = image.crop((0, top, width, top + new_height))
+        if image.width > 1280:
+            image = image.resize(
+                (1280, round(image.height * 1280 / image.width)), Image.LANCZOS
+            )
+        handle = tempfile.NamedTemporaryFile(
+            prefix="upload-normalized-", suffix=".jpg", dir=path.parent, delete=False
+        )
+        normalized = Path(handle.name)
+        handle.close()
+        image.save(normalized, format="JPEG", quality=92)
+        return normalized

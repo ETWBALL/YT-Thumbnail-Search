@@ -108,6 +108,10 @@ class SimilarRequest(FilterRequest):
     sort: str | None = None
     cursor: str | None = None
     exclude: str | None = None
+    diversify: bool | str | None = None
+    min_similarity: float | None = None
+    more_like: str | None = None
+    less_like: str | None = None
 
 
 def _filters_from_query(
@@ -331,6 +335,10 @@ def get_similar(
     curiosity_type: str | None = Query(None, description="Comma-separated curiosity type slugs"),
     scroll_stopper: str | None = Query(None, description="Comma-separated scroll stopper slugs"),
     is_short: str | None = Query(None, description="true, false, or omitted for all videos"),
+    diversify: str | None = Query(None, description="true to round-robin channels instead of strict similarity"),
+    min_similarity: float | None = Query(None, description="Minimum cosine similarity, -1 to 1"),
+    more_like: str | None = Query(None, description="Comma-separated video IDs to move toward"),
+    less_like: str | None = Query(None, description="Comma-separated video IDs to move away from"),
 ) -> dict:
     _require_index()
     if not cursor and not (video_id or "").strip():
@@ -342,6 +350,10 @@ def get_similar(
             sort=sort,
             cursor=cursor,
             exclude=exclude,
+            diversify=diversify,
+            min_similarity=min_similarity,
+            more_like=more_like,
+            less_like=less_like,
             filters=_filters_from_query(
                 min_outlier,
                 max_outlier,
@@ -391,6 +403,10 @@ def post_similar(body: SimilarRequest) -> dict:
             sort=body.sort,
             cursor=body.cursor,
             exclude=body.exclude,
+            diversify=body.diversify,
+            min_similarity=body.min_similarity,
+            more_like=body.more_like,
+            less_like=body.less_like,
             filters=_filters_from_body(body),
         )
     except SearchExpired as exc:
@@ -471,7 +487,7 @@ async def post_search_image(
 ):
     from thumbnail_search.config import UPLOAD_MAX_BYTES
     from thumbnail_search.embed import get_embedder
-    from thumbnail_search.upload import UploadError, delete_upload, save_validated_upload
+    from thumbnail_search.upload import UploadError, delete_upload, normalize_upload_image, save_validated_upload
 
     _require_index()
     form = await request.form()
@@ -479,25 +495,37 @@ async def post_search_image(
     sort = _form_or_query(request, form, "sort")
     rerank = _form_or_query(request, form, "rerank")
     exclude = _form_or_query(request, form, "exclude")
-    curiosity_type = _form_or_query(request, form, "curiosity_type")
-    scroll_stopper = _form_or_query(request, form, "scroll_stopper")
-    is_short = _form_or_query(request, form, "is_short")
+    def _param(name):
+        return _form_or_query(request, form, name)
+
+    def _float_param(name):
+        value = _param(name)
+        return None if value in (None, "") else float(value)
+
+    def _int_param(name):
+        value = _param(name)
+        return None if value in (None, "") else int(float(value))
+
+    diversify = _param("diversify")
+    min_similarity = _float_param("min_similarity")
+    more_like = _param("more_like")
+    less_like = _param("less_like")
     try:
         filters = _filters_from_query(
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            curiosity_type,
-            scroll_stopper,
-            is_short,
+            _float_param("min_outlier"),
+            _float_param("max_outlier"),
+            _int_param("min_views"),
+            _int_param("max_views"),
+            _int_param("min_subscribers"),
+            _int_param("max_subscribers"),
+            _param("published_after"),
+            _param("published_before"),
+            _int_param("min_duration"),
+            _int_param("max_duration"),
+            _param("language"),
+            _param("curiosity_type"),
+            _param("scroll_stopper"),
+            _param("is_short"),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -506,9 +534,13 @@ async def post_search_image(
         return _upload_error(UploadError("Send a JPG, PNG, or WebP image in the image field."))
 
     path = None
+    normalized_path = None
     try:
         data = await image.read(UPLOAD_MAX_BYTES + 1)
         path = save_validated_upload(data)
+        normalized_path = normalize_upload_image(path)
+        delete_upload(path)
+        path = normalized_path
 
         def _blocking_search():
             # Embedding + LanceDB search are blocking CPU/IO work; running
@@ -521,6 +553,10 @@ async def post_search_image(
                 rerank=rerank,
                 exclude=exclude,
                 filters=filters,
+                diversify=diversify,
+                min_similarity=min_similarity,
+                more_like=more_like,
+                less_like=less_like,
             )
 
         return await run_in_threadpool(_blocking_search)
@@ -529,5 +565,5 @@ async def post_search_image(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
-        delete_upload(path)
+        delete_upload(normalized_path)
         await image.close()

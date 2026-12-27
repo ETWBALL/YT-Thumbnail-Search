@@ -105,8 +105,7 @@
             </p>
           </div>
           <div class="toolbar-controls">
-            <!-- Later filters can still land here: outlier score, views,
-                 subscribers, publish date, video length, language. -->
+
             <div class="filters-slot" id="filters-slot">
               <button
                 type="button"
@@ -129,6 +128,15 @@
             <label class="rerank">
               <input type="checkbox" id="rerank-toggle" />
               AI rerank
+            </label>
+            <label class="rerank" id="diversify-label" hidden>
+              <input type="checkbox" id="diversify-toggle" />
+              Diversify channels
+            </label>
+            <label class="sort" id="similarity-label" hidden>
+              Min similarity
+              <input type="range" id="similarity-range" min="0" max="95" step="5" value="0" />
+              <span id="similarity-value">Any</span>
             </label>
           </div>
         </div>

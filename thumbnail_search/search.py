@@ -62,6 +62,7 @@ RESULT_FIELDS = [
     "rerank_score",
     "rerank_reason",
     "blended_score",
+    "similarity",
     "image_score",
     "text_score",
     "match_source",
@@ -248,6 +249,7 @@ def _save_ranked_session(
             "matched_terms": row.get("matched_terms") or [],
             "rerank_score": row.get("rerank_score"),
             "blended_score": row.get("blended_score"),
+            "similarity": row.get("similarity"),
             "exact_text_match": row.get("exact_text_match"),
         }
     payload = {
@@ -454,6 +456,74 @@ def search_text(
     return _first_page(session, page_size)
 
 
+def parse_bool_flag(value: Any, default: bool = False) -> bool:
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def adjust_query_vector(
+    query_vector: np.ndarray,
+    more_like: str | list[str] | None = None,
+    less_like: str | list[str] | None = None,
+) -> np.ndarray:
+    """Rocchio-style refinement: move toward more-like, away from less-like."""
+    vector = np.asarray(query_vector, dtype=np.float32).copy()
+    norm = np.linalg.norm(vector)
+    if norm:
+        vector = vector / norm
+    for ids, weight in ((more_like, 0.5), (less_like, -0.35)):
+        parsed = sorted(parse_exclude(ids))[:20]
+        if not parsed:
+            continue
+        embeddings = fetch_embeddings(parsed)
+        vectors = [
+            np.asarray(embeddings[video_id], dtype=np.float32)
+            for video_id in parsed
+            if embeddings.get(video_id) is not None
+        ]
+        if vectors:
+            vector = vector + weight * np.mean(vectors, axis=0)
+    norm = np.linalg.norm(vector)
+    return vector / norm if norm else vector
+
+
+def _rank_image_hits(
+    hits: list[dict[str, Any]],
+    *,
+    sort: str | None,
+    filters: dict[str, Any] | None,
+    diversify: bool,
+    min_similarity: float | None,
+    exclude_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    ranked = []
+    for hit in hits:
+        if exclude_ids and hit["video_id"] in exclude_ids:
+            continue
+        similarity = max(-1.0, min(1.0, float(hit.get("image_score") or 0.0)))
+        if min_similarity is not None and similarity < min_similarity:
+            continue
+        hit["similarity"] = round(similarity, 6)
+        hit["score"] = similarity
+        hit["text_score"] = 0.0
+        hit["match"] = "visual"
+        hit["match_source"] = "image"
+        hit["match_reasons"] = ["image"]
+        hit["matched_terms"] = []
+        hit["rerank_score"] = None
+        hit["exact_text_match"] = False
+        ranked.append(hit)
+    ranked = apply_filters(ranked, filters)
+    ranked = apply_sort(ranked, sort)
+    ranked = dedupe_videos(ranked)
+    if diversify:
+        ranked = diversify_channels(ranked)
+    return ranked
+
+
 def search_similar(
     video_id: str,
     limit: int = DEFAULT_PAGE_SIZE,
@@ -462,6 +532,10 @@ def search_similar(
     cursor: str | None = None,
     exclude: str | list[str] | None = None,
     filters: dict[str, Any] | None = None,
+    diversify: Any = False,
+    min_similarity: float | None = None,
+    more_like: str | list[str] | None = None,
+    less_like: str | list[str] | None = None,
 ) -> dict[str, Any]:
     page_size = clamp_limit(limit)
     excluded = parse_exclude(exclude)
@@ -479,24 +553,18 @@ def search_similar(
             raise KeyError(video_id)
     if embedding is None:
         raise RuntimeError(f"Video {video_id} has no stored embedding")
-    query_vector = np.asarray(embedding, dtype=np.float32)
+    query_vector = adjust_query_vector(
+        np.asarray(embedding, dtype=np.float32), more_like, less_like
+    )
     hits = vector_search(query_vector, SAVED_RESULT_LIMIT + 1, filters=filters)
-    ranked = []
-    for hit in hits:
-        if hit["video_id"] == video_id:
-            continue
-        hit["score"] = hit.get("image_score") or 0.0
-        hit["text_score"] = 0.0
-        hit["match"] = "visual"
-        hit["match_source"] = "image"
-        hit["match_reasons"] = ["image"]
-        hit["matched_terms"] = []
-        hit["rerank_score"] = None
-        hit["exact_text_match"] = False
-        ranked.append(hit)
-    ranked = apply_filters(ranked, filters)
-    ranked = apply_sort(ranked, sort)
-    ranked = diversify_channels(dedupe_videos(ranked))
+    ranked = _rank_image_hits(
+        hits,
+        sort=sort,
+        filters=filters,
+        diversify=parse_bool_flag(diversify),
+        min_similarity=min_similarity,
+        exclude_ids={video_id},
+    )
     session = _save_ranked_session(
         ranked[:SAVED_RESULT_LIMIT],
         query=None,
@@ -519,31 +587,28 @@ def search_image(
     rerank: Any = False,
     exclude: str | list[str] | None = None,
     filters: dict[str, Any] | None = None,
+    diversify: Any = False,
+    min_similarity: float | None = None,
+    more_like: str | list[str] | None = None,
+    less_like: str | list[str] | None = None,
 ) -> dict[str, Any]:
+    # rerank is accepted for backward compatibility but ignored: the
+    # metadata reranker scores against text, which cannot judge image
+    # similarity and only disturbs the strict similarity ordering.
     page_size = clamp_limit(limit)
     excluded = parse_exclude(exclude)
     started = time.perf_counter()
-    hits = vector_search(query_vector, SAVED_RESULT_LIMIT, filters=filters)
-    ranked = []
-    for hit in hits:
-        hit["score"] = hit.get("image_score") or 0.0
-        hit["text_score"] = 0.0
-        hit["match"] = "visual"
-        hit["match_source"] = "image"
-        hit["match_reasons"] = ["image"]
-        hit["matched_terms"] = []
-        hit["rerank_score"] = None
-        hit["exact_text_match"] = False
-        ranked.append(hit)
-    ranked = apply_filters(ranked, filters)
+    adjusted = adjust_query_vector(query_vector, more_like, less_like)
+    hits = vector_search(adjusted, SAVED_RESULT_LIMIT, filters=filters)
+    ranked = _rank_image_hits(
+        hits,
+        sort=sort,
+        filters=filters,
+        diversify=parse_bool_flag(diversify),
+        min_similarity=min_similarity,
+    )
     rerank_status = None
-    use_rerank = parse_rerank_flag(rerank)
-    if use_rerank:
-        ranked, rerank_status = rerank_results("uploaded image", ranked)
-    rerank_ran = bool(rerank_status and rerank_status.get("ran"))
-    if not (rerank_ran and (sort or "match").strip().lower() in {"match", ""}):
-        ranked = apply_sort(ranked, sort)
-    ranked = diversify_channels(dedupe_videos(ranked))
+    use_rerank = False
     session = _save_ranked_session(
         ranked[:SAVED_RESULT_LIMIT],
         query=None,

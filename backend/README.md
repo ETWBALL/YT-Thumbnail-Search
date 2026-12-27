@@ -268,6 +268,8 @@ Search, similar, stats, and health requests do not rewrite the table. Schema rew
 
 Sorts: `match` (relevance), `blend` (0.7 normalized relevance + 0.3 log-scaled outlier performance, returned as `blended_score`), and `outlier` (performance only). Query operators (`"$1M"` exact OCR, `ocr:`, `title:`, `channel:`, `caption:`, `label:`, `type:`, `stopper:`, `-term`) are parsed generally for any topic; operator-only queries browse by filter.
 
+Image/similar search: strict similarity ordering by default (`diversify=true` for channel round-robin), `min_similarity` threshold, `more_like`/`less_like` video ID lists for Rocchio-style query refinement, and `similarity` on each result. The metadata reranker is ignored for image search because it cannot judge visual similarity. Uploads are normalized (white background, 16:9 center crop when aspect is far off, max 1280px wide) before embedding.
+
 Relevance measurement: `python -m thumbnail_search eval-relevance` scores judged queries in `evals/relevance.json` (precision/recall/nDCG/MRR at k). Add judged video IDs from the UI feedback-log export as the golden set grows; unjudged queries are skipped.
 
 Search responses include `query_ms` and per-stage `timings_ms` (embed, vector search, parallel text-search wall time, image-score fill, rerank, cache hits). LanceDB does not expose an R2 request count, so `storage_requests` is `null`.

@@ -1102,3 +1102,12 @@ body.drop-target .search {
   padding: 7px 9px;
   font-size: 13px;
 }
+
+.similarity-badge {
+  color: #ffffff;
+}
+
+.card-actions button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: rgba(255, 77, 77, 0.16);
+}
