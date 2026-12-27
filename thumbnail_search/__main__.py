@@ -114,6 +114,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Caption at most this many unfinished thumbnails this run",
     )
 
+    sub.add_parser(
+        "test-keys",
+        help="Ping every configured caption API key once and report status per key",
+    )
+
     caption_uncaptioned_parser = sub.add_parser(
         "caption-uncaptioned",
         help=(
@@ -187,6 +192,14 @@ def main(argv: list[str] | None = None) -> int:
     except StorageConfigError as exc:
         print(str(exc), file=sys.stderr)
         return 2
+
+    if args.command == "test-keys":
+        from thumbnail_search.caption import test_provider_keys
+
+        results = test_provider_keys()
+        failed = [r for r in results if r.get("status") not in (200, "not configured")]
+        print(f"{len(results) - len(failed)}/{len(results)} checks ok")
+        return 1 if failed else 0
 
     if args.command == "index":
         from thumbnail_search.pipeline import build_index

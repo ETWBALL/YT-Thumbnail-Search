@@ -933,3 +933,65 @@ def list_reasoning_cache_ids() -> list[str]:
     with _connect() as conn:
         rows = conn.execute("SELECT video_id, caption FROM captions").fetchall()
     return [video_id for video_id, caption in rows if is_reasoning_caption(caption)]
+
+
+def test_provider_keys() -> list[dict[str, Any]]:
+    """Ping every configured key once with a 1-token request.
+
+    Reports provider, key index, and HTTP status only — never key values.
+    """
+    import httpx
+
+    results: list[dict[str, Any]] = []
+    probes = {
+        "gemini": "gemini-3.5-flash-lite",
+        "groq": "qwen/qwen3.8-27b",
+        "nvidia": "z-ai/glm-5.3-flash",
+        "openrouter": "nvidia/nemotron-3.5-super-vl:free",
+        "cerebras": "qwen-3.8-27b",
+        "cloudflare": "@cf/qwen/qwen3.8-27b",
+    }
+    for provider, model_id in probes.items():
+        keys = provider_keys(provider)
+        if not keys:
+            results.append({"provider": provider, "keys": 0, "status": "not configured"})
+            continue
+        for index, key in enumerate(keys):
+            try:
+                if provider == "gemini":
+                    response = httpx.post(
+                        f"{GEMINI_API_BASE}/models/{model_id}:generateContent",
+                        headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                        json={
+                            "contents": [{"parts": [{"text": "hi"}]}],
+                            "generationConfig": {"maxOutputTokens": 1},
+                        },
+                        timeout=30,
+                    )
+                else:
+                    response = httpx.post(
+                        f"{_chat_api_base(provider)}/chat/completions",
+                        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                        json={
+                            "model": model_id,
+                            "messages": [{"role": "user", "content": "hi"}],
+                            "max_tokens": 1,
+                        },
+                        timeout=30,
+                    )
+                status = response.status_code
+                detail = "ok" if status == 200 else response.text[:160].replace("\n", " ")
+            except Exception as exc:  # network errors etc.
+                status = 0
+                detail = f"{type(exc).__name__}: {exc}"[:160]
+            results.append(
+                {
+                    "provider": provider,
+                    "key": f"{index + 1}/{len(keys)}",
+                    "model": model_id,
+                    "status": status,
+                    "detail": detail,
+                }
+            )
+            print(f"{provider} key {index + 1}/{len(keys)} ({model_id}): {status} {detail}")
+    return results
