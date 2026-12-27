@@ -24,7 +24,9 @@ def _reset_breaker():
     caption.reset_caption_circuit_breaker()
 
 APPROVED_MODEL_IDS = (
+    "qwen-3.8-27b",
     "gemini-helium",
+    "@cf/qwen/qwen3.8-27b",
     "nvidia/nemotron-3.5-super-vl-120b-a12b",
     "gemini-4-hydrogen",
     "z-ai/glm-5.3-flash",
@@ -89,7 +91,9 @@ def _openai_response(url: str, status: int = 200, text: str = CAPTION_JSON) -> h
 def test_caption_chain_uses_the_approved_model_order():
     assert [model.model_id for model in CAPTION_CHAIN] == list(APPROVED_MODEL_IDS)
     assert [model.provider for model in CAPTION_CHAIN] == [
+        "cerebras",
         "gemini",
+        "cloudflare",
         "nvidia",
         "gemini",
         "nvidia",

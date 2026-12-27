@@ -25,6 +25,16 @@ def _configure_cli_logging() -> None:
     logging.getLogger("thumbnail_search").setLevel(logging.INFO)
 
 
+def _parse_shard(value: str | None) -> tuple[int, int] | None:
+    if not value:
+        return None
+    index, _, total = value.partition("/")
+    shard = (int(index), int(total))
+    if shard[1] < 1 or not 0 <= shard[0] < shard[1]:
+        raise ValueError("--shard must look like 0/4 with 0 <= i < n")
+    return shard
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_cli_logging()
     parser = argparse.ArgumentParser(description="YouTube thumbnail search backend")
@@ -88,6 +98,16 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     caption_previous_parser.add_argument(
+        "--until-done",
+        action="store_true",
+        help="Keep captioning batches until nothing remains or the job deadline approaches",
+    )
+    caption_previous_parser.add_argument(
+        "--shard",
+        default=None,
+        help="Caption only shard i/n of the backlog, e.g. 0/4 (for parallel jobs)",
+    )
+    caption_previous_parser.add_argument(
         "--limit",
         type=int,
         default=CAPTION_PREVIOUS_LIMIT,
@@ -100,6 +120,16 @@ def main(argv: list[str] | None = None) -> int:
             "Caption only indexed thumbnails that are not fully captioned. "
             "Skips rows that already have a caption and tags. Does not add new thumbnails."
         ),
+    )
+    caption_uncaptioned_parser.add_argument(
+        "--until-done",
+        action="store_true",
+        help="Keep captioning batches until nothing remains or the job deadline approaches",
+    )
+    caption_uncaptioned_parser.add_argument(
+        "--shard",
+        default=None,
+        help="Caption only shard i/n of the backlog, e.g. 0/4 (for parallel jobs)",
     )
     caption_uncaptioned_parser.add_argument(
         "--limit",
@@ -251,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
         from thumbnail_search.pipeline import caption_previous_thumbnails
 
         try:
-            summary = caption_previous_thumbnails(limit=args.limit)
+            summary = caption_previous_thumbnails(limit=args.limit, until_done=args.until_done, shard=_parse_shard(args.shard))
             print(json.dumps(summary, indent=2))
             print(summary["result_summary"])
         except Exception as exc:
@@ -267,7 +297,7 @@ def main(argv: list[str] | None = None) -> int:
         from thumbnail_search.pipeline import caption_uncaptioned_thumbnails
 
         try:
-            summary = caption_uncaptioned_thumbnails(limit=args.limit)
+            summary = caption_uncaptioned_thumbnails(limit=args.limit, until_done=args.until_done, shard=_parse_shard(args.shard))
             print(json.dumps(summary, indent=2))
             print(summary["result_summary"])
         except Exception as exc:
