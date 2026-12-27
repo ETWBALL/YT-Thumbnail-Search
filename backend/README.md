@@ -323,14 +323,23 @@ Four cloud jobs write the same R2 index. Each can be started manually with **Run
 
 - **Caption previous thumbnails** (`.github/workflows/thumbnail-search-caption-previous.yml`) runs `python -m thumbnail_search caption-previous --limit 400`. It scans every indexed thumbnail and captions rows that still need a caption or tags, including a caption that is missing both curiosity tags and scroll-stopper tags. It does not add new thumbnails, and it does not rewrite a row that already has a caption and tags.
 - **Caption uncaptioned thumbnails** (`.github/workflows/thumbnail-search-caption-uncaptioned.yml`) runs `python -m thumbnail_search caption-uncaptioned --limit 400`. It captions only indexed thumbnails that are not fully captioned: no caption, or a caption with neither curiosity tags nor scroll-stopper tags. Rows that already have a caption and tags are not scanned and are not sent through captioning. It does not add new thumbnails. Its summary reports how many were captioned and how many not-fully-captioned thumbnails remain.
-- **Add new thumbnails** (`.github/workflows/thumbnail-search-add-thumbnails.yml`) runs `python -m thumbnail_search add-thumbnails --limit 500`. It finds new thumbnails from tracked and favorite channels and indexes them. Newly indexed rows stay uncaptioned (no caption and no tags). Captioning happens later in Caption uncaptioned thumbnails. It does not caption the older uncaptioned backlog, and it does not use a separate stored queue for uncaptioned thumbnails. The pending-upload queue remains for uploads waiting on views. Its summary reports how many were added and how many new uploads remain.
+- **Add new thumbnails** (`.github/workflows/thumbnail-search-add-thumbnails.yml`) runs `python -m thumbnail_search add-thumbnails --limit 500`. It finds new thumbnails from tracked and favorite channels and indexes them. Newly indexed rows stay uncaptioned (no caption and no tags). Captioning happens later in Caption uncaptioned thumbnails. It does not caption, so it does not need `GEMINI_API_KEY` or the fallback provider keys. It does not caption the older uncaptioned backlog, and it does not use a separate stored queue for uncaptioned thumbnails. The pending-upload queue remains for uploads waiting on views. Its summary reports how many were added and how many new uploads remain.
 - **Label Shorts and long-form** (`.github/workflows/thumbnail-search-label-shorts.yml`) runs `python -m thumbnail_search backfill-shorts`. It labels indexed thumbnails whose `is_short` flag is still unknown. Pass the workflow's force option to recheck rows that already have a flag. It does not caption, embed, or rebuild the index, and it does not need `GEMINI_API_KEY`. Run it only after captioning finishes.
 
 Each run checks out this repository, reads credentials from GitHub secrets, and writes to the existing R2 index named by `THUMBNAIL_LANCEDB_URI`. Captioning skips rows that already have a caption and tags, so a stopped run can resume on the next start. Each caption run is capped at 400 thumbnails. If more than 400 remain, the run stops at 400 and reports how many are left. Each job records its start time and stops starting new captions or new indexes 20 minutes before the 6-hour timeout. It then writes any finished caption batch that has not been saved yet and exits successfully. Caption jobs report how many thumbnails were added, how many were captioned, and how many remain. The add job reports how many were added and how many remain. The GitHub runner does not keep the local pending-upload file between runs. Uploads still present in a channel RSS feed are rediscovered on the next add run.
 
-Add these GitHub repository secrets before the first run. Do not commit the values, and do not print or log them:
+Add these GitHub repository secrets before the first run. Do not commit the values, and do not print or log them.
+
+Required for the caption workflows:
 
 - `GEMINI_API_KEY`
+- `R2_ACCOUNT_ID`
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+- `THUMBNAIL_LANCEDB_URI`
+
+Required for Add, Label Shorts, and Prune (R2 only; no caption keys):
+
 - `R2_ACCOUNT_ID`
 - `R2_ACCESS_KEY_ID`
 - `R2_SECRET_ACCESS_KEY`
@@ -342,7 +351,9 @@ Optional caption fallbacks, used by the two caption workflows. If one of these s
 - `NVIDIA_API_KEY`
 - `OPENROUTER_API_KEY`
 
-The caption and add workflows set `R2_REGION=auto` and fail if any of the five required secrets is missing. The add workflow does not caption, so it does not need the fallback keys. The Shorts labeling workflow uses the four R2 secrets and does not need `GEMINI_API_KEY`. Secret values are not echoed.
+The data workflows set `R2_REGION=auto`. Caption jobs fail if any of the five required caption secrets is missing. Add, Label Shorts, and Prune fail if any of the four R2 secrets is missing. R2 and AI keys are set only on the secret-check and final command steps, not on checkout, setup, cache, or pip install. Secret values are not echoed.
+
+A separate **CI** workflow (`.github/workflows/ci.yml`) runs the test suite on pushes and pull requests. It does not use R2 or AI secrets and does not write to R2 or Supabase.
 
 The daily schedule is present only as a comment and stays off. Leave it off until the captioning run on Eshan's Mac finishes, because only one writer should touch the R2 index at a time. Do not start a manual cloud run while that Mac captioning job is still writing, and do not start these cloud jobs at the same time. GitHub scheduled workflows run only from the default branch (`main`), so daily runs start only after a merge Eshan approves, and only after a schedule is enabled.
 

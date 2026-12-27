@@ -737,3 +737,96 @@ def test_split_workflows_are_manual_share_concurrency_and_keep_the_cap():
     assert "--limit 500" not in caption_active
     assert "--limit 500" not in uncaptioned_active
     assert "--limit 400" not in "\n".join(_active_lines(add))
+
+
+def _job_level_env_block(text: str) -> str:
+    """Return the job-level `env:` block before the first `steps:` list."""
+    active = "\n".join(_active_lines(text))
+    marker = "\n    env:\n"
+    start = active.find(marker)
+    assert start != -1
+    rest = active[start + len(marker) :]
+    end = rest.find("\n    steps:")
+    assert end != -1
+    return rest[:end]
+
+
+def test_data_workflows_keep_secrets_off_job_env():
+    secret_names = (
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "NVIDIA_API_KEY",
+        "OPENROUTER_API_KEY",
+        "R2_ACCOUNT_ID",
+        "R2_ACCESS_KEY_ID",
+        "R2_SECRET_ACCESS_KEY",
+        "THUMBNAIL_LANCEDB_URI",
+    )
+    for name in (
+        "thumbnail-search-caption-previous.yml",
+        "thumbnail-search-caption-uncaptioned.yml",
+        "thumbnail-search-add-thumbnails.yml",
+        "thumbnail-search-label-shorts.yml",
+        "thumbnail-search-prune-non-english.yml",
+    ):
+        job_env = _job_level_env_block(_workflow_text(name))
+        for secret in secret_names:
+            assert secret not in job_env
+
+
+def test_add_thumbnails_workflow_is_index_only_without_gemini():
+    add = _workflow_text("thumbnail-search-add-thumbnails.yml")
+    active = "\n".join(_active_lines(add))
+    assert "GEMINI_API_KEY" not in active
+    assert "GROQ_API_KEY" not in active
+    assert "NVIDIA_API_KEY" not in active
+    assert "OPENROUTER_API_KEY" not in active
+    assert "pip install torch torchvision" in active
+    assert "Cache model weights" in active
+
+
+def test_caption_workflows_skip_torch_and_model_cache():
+    for name in (
+        "thumbnail-search-caption-previous.yml",
+        "thumbnail-search-caption-uncaptioned.yml",
+    ):
+        active = "\n".join(_active_lines(_workflow_text(name)))
+        assert "pip install torch" not in active
+        assert "requirements.txt" not in active
+        assert "Cache model weights" not in active
+        assert "GEMINI_API_KEY" in active
+        assert "GROQ_API_KEY" in active
+        assert "NVIDIA_API_KEY" in active
+        assert "OPENROUTER_API_KEY" in active
+        assert "lancedb" in active
+
+
+def test_ci_workflow_runs_pytest_without_r2_or_ai_secrets():
+    ci = _workflow_text("ci.yml")
+    active = "\n".join(_active_lines(ci))
+    assert "name: CI" in ci
+    assert "push:" in active
+    assert "pull_request:" in active
+    assert "pytest" in active
+    assert "thumbnail-r2-index-writer" not in active
+    assert "workflow_dispatch:" not in active
+    for secret in (
+        "GEMINI_API_KEY",
+        "GROQ_API_KEY",
+        "NVIDIA_API_KEY",
+        "OPENROUTER_API_KEY",
+        "R2_ACCOUNT_ID",
+        "R2_ACCESS_KEY_ID",
+        "R2_SECRET_ACCESS_KEY",
+        "THUMBNAIL_LANCEDB_URI",
+    ):
+        assert secret not in active
+
+
+def test_pipeline_lazy_loads_embedder_and_ocr():
+    import inspect
+
+    import thumbnail_search.pipeline as pipeline
+
+    assert "from thumbnail_search.embed import get_embedder" in inspect.getsource(pipeline.get_embedder)
+    assert "from thumbnail_search.ocr import get_ocr" in inspect.getsource(pipeline.get_ocr)
