@@ -87,6 +87,33 @@ Thumbnails load directly from `https://i.ytimg.com/vi/<video_id>/hqdefault.jpg`.
 
 Recent searches, saved groups, and the technical-details switch are stored in the browser. They are not written to the backend or R2.
 
+## Tracked channels (`channels.csv`)
+
+`channels.csv` is the tiered channel registry (782 channels) tracked in
+addition to the channels already in the index and `favorites.txt`. Columns:
+`tier,channel_name,handle,channel_id,category`. Most rows carry a baked-in
+`channel_id`; a row without one is resolved at runtime from its handle (exact
+handle, then exact unique title match) and cached under `data/`.
+
+Tiers and keep rules for new uploads:
+
+- `tier1` (big shots, 130) and `niche` (niche favorites, 120): keep every
+  upload, like `favorites.txt`.
+- `tier2` (outlier engines, 350) and `tier3` (breakout scouts, 182): uploads
+  wait in the pending queue and are kept only if they clear the 1.5x outlier
+  cutoff after the view-settle period.
+
+Registry channels bypass the English filter (they were English-filtered or
+handpicked, and RSS rows carry no language). Each run summary reports
+`registry_channels` with tracked/keep-all/outlier-path counts and any
+unresolved rows.
+
+Merging this registry does not index anything by itself. Run the
+**Add new thumbnails** workflow afterwards: RSS sees each channel's recent
+~15 uploads plus future uploads, so there is no full catalog backfill yet.
+The first run can add up to the 5,000 limit — the 250 keep-all channels alone
+account for roughly 3,750 recent uploads.
+
 ## Unfinished on this branch
 
 - The page needs the backend routes above.

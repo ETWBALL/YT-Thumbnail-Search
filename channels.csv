@@ -1,0 +1,783 @@
+tier,channel_name,handle,channel_id,category
+tier1,MrBeast,@MrBeast,UCX6OQ3DkcsbYNE6H8uQQuVA,Entertainment
+tier1,Ryan Trahan,@RyanTrahan,,Entertainment
+tier1,Airrack,@Airrack,UCyps-v4WNjWDnYRKmZ4BUGw,Entertainment
+tier1,Dude Perfect,@DudePerfect,UCRijo3ddMTht_IHyNSNXpNQ,Entertainment
+tier1,Good Mythical Morning,@GoodMythicalMorning,UC4PooiX37Pld1T8J5SYT-SQ,Entertainment
+tier1,Smosh,@smosh,UCY30JRSgfhYXA6i6xX1erWg,Entertainment
+tier1,Danny Gonzalez,@DannyGonzalez,,Entertainment
+tier1,Drew Gooden,@DrewGooden,UCjtkaY_1JrDw6uUtwvcPsTg,Entertainment
+tier1,Kurtis Conner,@kurtisconner,UC7zsxKqd5MicTf4VhS9Y74g,Entertainment
+tier1,Eddy Burback,@EddyBurback,UCuo9VyowIT-ljA5G2ZuC6Yw,Entertainment
+tier1,Jesser,@Jesser,UCQIUhhcmXsu6cN6n3y9-Pww,Entertainment
+tier1,Stokes Twins,@StokesTwins,UCbp9MyKCTEww4CxEzc_Tp0Q,Entertainment
+tier1,Unspeakable,@Unspeakable,UCwIWAbIeu0xI0ReKWOcw3eg,Entertainment
+tier1,Veritasium,@veritasium,UCHnyfMqiRRG1u-2MsSQLbXA,Science
+tier1,Vsauce,@Vsauce,UC6nSFpj9HTCZ5t-N3Rm3-HA,Science
+tier1,SmarterEveryDay,@smartereveryday,UC6107grRI4m0o2-emgoDnAA,Science
+tier1,Kurzgesagt – In a Nutshell,@kurzgesagt,UCsXVk37bltHxD1rDPwtNM8Q,Science
+tier1,Steve Mould,@SteveMould,UCEIwxahdLz7bap-VDs9h35A,Science
+tier1,Practical Engineering,@PracticalEngineering,UCAK3X_yAuxrQo_6q_mzPK8w,Science
+tier1,Real Engineering,@RealEngineering,UCR1IuLEqb6UEA_zQ81kwXfg,Science
+tier1,NileRed,@NileRed,UCFhXFikryT4aFcLkLw2LBLA,Science
+tier1,The Action Lab,@TheActionLab,UC1VLQPn9cYSqx8plbk9RxxQ,Science
+tier1,Kyle Hill,@KyleHill,UCFbtcTaMFnOAP0pFO1L8hVw,Science
+tier1,Answer in Progress,@AnswerInProgress,UCqVEHtQoXHmUCfJ-9smpTSg,Science
+tier1,Technology Connections,@TechnologyConnections,UCy0tKL1T7wFoYcxCe0xjN6Q,Science
+tier1,Marques Brownlee,@mkbhd,UCBJycsmduvYEL83R_U4JriQ,Tech
+tier1,Linus Tech Tips,@LinusTechTips,UCXuqSBlHAE6Xw-yeJA0Tunw,Tech
+tier1,Mrwhosetheboss,@Mrwhosetheboss,UCMiJRAwDNSNzuYeN2uWa0pA,Tech
+tier1,Austin Evans,@AustinEvans,UCXGgrKt94gR6lmN4aN3mYTg,Tech
+tier1,Dave2D,@Dave2D,UCVYamHliCI9rw1tHR1xbkfw,Tech
+tier1,iJustine,@ijustine,UCey_c7U86mJGz1VJWH5CYPA,Tech
+tier1,Two Minute Papers,@TwoMinutePapers,UCbfYPyITQ-7l4upoX8nvctg,Tech
+tier1,ColdFusion,@ColdFusion,UC4QZ_LsYcvcq7qOsOhpAX4A,Tech
+tier1,Fireship,@Fireship,UCsBjURrPoezykLs9EqgamOA,Tech
+tier1,NetworkChuck,@NetworkChuck,UC9x0AN7BWHpCDHSm9NiJFJQ,Tech
+tier1,Graham Stephan,@GrahamStephan,UCV6KDgJskWaEckne5aPA0aQ,Business/Finance
+tier1,Andrei Jikh,@AndreiJikh,UCGy7SkBjcIAgTiwkXEtPnYg,Business/Finance
+tier1,Patrick Boyle,@PBoyle,UCASM0cgfkJxQ1ICmRilfHLw,Business/Finance
+tier1,The Plain Bagel,@theplainbagel,UCFCEuCsyWP0YkP3CZ3Mr01Q,Business/Finance
+tier1,Economics Explained,@EconomicsExplained,UCZ4AMrDcNrfy3X6nsU8-rPg,Business/Finance
+tier1,MagnatesMedia,@magnatesmedia,UCE4Gn00XZbpWvGUfIslT-tA,Business/Finance
+tier1,Modern MBA,@modernmba,UCbzVRTkX3bzNZuBd9In4XyA,Business/Finance
+tier1,Company Man,@CompanyMan,UCb4xHi3i7upzKMaLrauVFtg,Business/Finance
+tier1,Business Casual,@BusinessCasual,UC_E4px0RST-qFwXLJWBav8Q,Business/Finance
+tier1,Coffeezilla,@Coffeezilla,UCFQMnBA3CS502aghlcr0_aw,Business/Finance
+tier1,My First Million,,,Business/Finance
+tier1,Ali Abdaal,@aliabdaal,UCoOae5nYA7VqaXzerajD0lg,Business/Finance
+tier1,Alex Hormozi,@AlexHormozi,UCUyDOdBWhC1MCxEjC46d-zw,Business/Finance
+tier1,Wall Street Millennial,@wallstreetmillennial,UCUyH4QfXX-5NOT0bULqG6lQ,Business/Finance
+tier1,CGP Grey,@CGPGrey,UC2C_jShtL725hvbm1arSV9w,Education
+tier1,3Blue1Brown,@3blue1brown,UCYO_jab_esuFRV4b17AJtAw,Education
+tier1,Numberphile,@numberphile,UCoxcjq-8xIDTYp3uz647V5A,Education
+tier1,MinutePhysics,@minutephysics,UCUHW94eEFW7hkUMVaZz4eDg,Education
+tier1,CrashCourse,@crashcourse,UCX6b17PVsYBQ0ip5gyeme-Q,Education
+tier1,TED-Ed,@TEDEd,UCsooa4yRKGN_zEE8iknghZA,Education
+tier1,AsapSCIENCE,@AsapSCIENCE,UCC552Sd-3nyi_tk2BudLUzA,Education
+tier1,SciShow,@SciShow,UCZYTClx2T1of7BRZ86-8fow,Education
+tier1,Tom Scott,@TomScottGo,UCBa659QWEk1AI4Tg--mrJ2A,Education
+tier1,Geography Now,@GeographyNow,UCmmPgObSUPw1HL2lq6H4ffA,Education
+tier1,Paddy Galloway,@PaddyGalloway,,Creator Economy
+tier1,Film Booth,@FilmBooth,UCSQ6ebJE6MTrEAN_P-L-fuA,Creator Economy
+tier1,Think Media,@ThinkMedia,UCjN5T8kmUBHcmLnO3Tobshg,Creator Economy
+tier1,Roberto Blake,@RobertoBlake,UCovtFObhY9NypXcyHxAS7-Q,Creator Economy
+tier1,Matt D'Avella,@MattDAvella,UCJ24N4O0bP7LGLBDvye7oCA,Creator Economy
+tier1,Nathaniel Drew,@NathanielDrew,UCrdWRLq10OHuy7HmSckV3Vg,Creator Economy
+tier1,Thomas Frank,@ThomasFrank,UCG-KntY7aVnIGXYEBQvmBAQ,Creator Economy
+tier1,Sunny Lenarduzzi,@SunnyLenarduzzi,UCnBTvMFhuvbE_dhw2mo0NaQ,Creator Economy
+tier1,Nerdwriter1,@Nerdwriter1,UCJkMlOu7faDgqh4PfzbpLdg,Documentary/Video Essay
+tier1,Hbomberguy,@Hbomberguy,UClt01z1wHHT7c5lKcU8pxRQ,Documentary/Video Essay
+tier1,Jenny Nicholson,@JennyNicholson,UC7-E5xhZBZdW-8d7V80mzfg,Documentary/Video Essay
+tier1,Defunctland,@Defunctland,UCVo63lbKHjC04KqYhwSZ_Pg,Documentary/Video Essay
+tier1,Jacob Geller,@JacobGeller,UCeTfBygNb1TahcNpZyELO8g,Documentary/Video Essay
+tier1,Folding Ideas,@FoldingIdeas,UCyNtlmLB73-7gtlBz00XOQQ,Documentary/Video Essay
+tier1,BobbyBroccoli,@BobbyBroccoli,UCSPLhwvj0gBufjDRzSQb3GQ,Documentary/Video Essay
+tier1,LEMMiNO,@LEMMiNO,UCRcgy6GzDeccI7dkbbBna3Q,Documentary/Video Essay
+tier1,Nexpo,@Nexpo,UCpFFItkfZz1qz5PpHpqzYBw,Documentary/Video Essay
+tier1,Internet Historian,@InternetHistorian,UCR1D15p_vdP3HkrH8wgjQRw,Documentary/Video Essay
+tier1,Wendover Productions,@Wendoverproductions,UC9RM-iSvTu1uPJb8X5yp3EQ,Documentary/Video Essay
+tier1,Half as Interesting,@HalfasInteresting,UCuCkxoKLYO_EQ2GeFtbM_bw,Documentary/Video Essay
+tier1,Fredrik Knudsen,@FredrikKnudsen,UCbWcXB0PoqOsAvAdfzWMf0w,Documentary/Video Essay
+tier1,Barely Sociable,@BarelySociable,UC9PIn6-XuRKZ5HmYeu46AIw,Documentary/Video Essay
+tier1,Game Theory,@GameTheory,UCo_IB5145EVNcf8hw1Kku7w,Gaming-Adjacent Entertainment
+tier1,Scott The Woz,@ScottTheWoz,UC4rqhyiTs7XyuODcECvuiiQ,Gaming-Adjacent Entertainment
+tier1,videogamedunkey,@videogamedunkey,UCsvn_Po0SmunchJYOWpOxMg,Gaming-Adjacent Entertainment
+tier1,Summoning Salt,@SummoningSalt,UCtUbO6rBht0daVIOGML3c8w,Gaming-Adjacent Entertainment
+tier1,NakeyJakey,@NakeyJakey,UCSdma21fnJzgmPodhC9SJ3g,Gaming-Adjacent Entertainment
+tier1,Game Maker's Toolkit,@GMTK,UCqJ-Xo29CKyLTjn6z2XwYAw,Gaming-Adjacent Entertainment
+tier1,Girlfriend Reviews,@GirlfriendReviews,UC2eEGT06FrWFU6VBnPOR9lg,Gaming-Adjacent Entertainment
+tier1,crowbcat,@crowbcat,UCYZtp0YIxYOipX15v_h_jnA,Gaming-Adjacent Entertainment
+tier1,Babish Culinary Universe,@babishculinaryuniverse,,Food
+tier1,Joshua Weissman,@JoshuaWeissman,UChBEbMKI1eCcejTtmI32UEw,Food
+tier1,Nick DiGiovanni,@NickDiGiovanni,UCMyOj6fhvKFMjxUCp3b_3gA,Food
+tier1,Gordon Ramsay,@gordonramsay,UCIEv3lZ_tNXHzL3ox-_uUGQ,Food
+tier1,Adam Ragusea,@AdamRagusea,UC9_p50tH3WmMslWRWKnM7dQ,Food
+tier1,Ethan Chlebowski,@EthanChlebowski,UCDq5v10l4wkV5-ZBIJJFbzQ,Food
+tier1,Sorted Food,@SortedFood,UCfyehHM_eo4g5JUyWmms2LA,Food
+tier1,Best Ever Food Review Show,@BestEverFoodReviewShow,UCcAd5Np7fO8SeejB1FVKcYw,Food
+tier1,Yes Theory,@YesTheory,UCvK4bOhULCpmLabd2pDMtnA,Travel
+tier1,Drew Binsky,@DrewBinsky,UC0Ize0RLIbGdH5x4wI45G-A,Travel
+tier1,Mark Wiens,@MarkWiens,UCyEd6QBSgat5kkC6svyjudA,Travel
+tier1,Lost LeBlanc,@LostLeBlanc,UCt_NLJ4McJlCyYM-dSPRo7Q,Travel
+tier1,Kara and Nate,@KaraandNate,UC4ijq8Cg-8zQKx8OH12dUSw,Travel
+tier1,Bald and Bankrupt,@baldandbankrupt,UCxDZs_ltFFvn0FDHT6kmoXA,Travel
+tier1,Peter Santenello,@PeterSantenello,UC3Vuq4Q1bKFtAiKYlwRv3oA,Travel
+tier1,Strictly Dumpling,@StrictlyDumpling,UCXOKEdfOFxsHO_-Su3K8SHg,Travel
+tier1,OverSimplified,@OverSimplified,UCNIuvl7V8zACPpTmmNIqP2A,History
+tier1,Kings and Generals,@KingsandGenerals,UCMmaBzfCCwZ2KqaBJjkj0fw,History
+tier1,Extra History,@ExtraHistory,UCCODtTcd5M1JavPCOr_Uydg,History
+tier1,Historia Civilis,@HistoriaCivilis,UCv_vLHiWVBh_FR9vbeuiY-A,History
+tier1,History Matters,@HistoryMatters,UC22BdTgxefuvUivrjesETjg,History
+tier1,UsefulCharts,@UsefulCharts,UC7o-UFkoAPCoKxpKOfrs4zQ,History
+tier1,Knowing Better,@KnowingBetter,UC8XjmAEDVZSCQjI150cb4QA,History
+tier1,The Great War,@TheGreatWar,UCUcyEsEjhPEDf69RRVhRh4A,History
+tier1,MrBallen,@MrBallen,UCtPrkXdtCM5DACLufB9jbsA,True Crime/Documentary
+tier1,Bailey Sarian,@BaileySarian,UCtNdVINwfYFTQEEZgMiQ8FA,True Crime/Documentary
+tier1,Kendall Rae,@KendallRae,UCKBaL17hXLGJvi2KZKpja5w,True Crime/Documentary
+tier1,That Chapter,@ThatChapter,UCL44k-cLrlsdr7PYuMU4yIw,True Crime/Documentary
+tier1,Coffeehouse Crime,@CoffeehouseCrime,UCcUf33cEPky2GiWBgOP-jQA,True Crime/Documentary
+tier1,OUTLORE with Eleanor Neale,@EleanorNeale,UCFMbX7frWZfuWdjAML0babA,True Crime/Documentary
+tier1,The Futur,@thefutur,UC-b3c7kxa5vU-bnmaROgvog,Design
+tier1,DesignCourse,@DesignCourse,UCVyRiMvfUNMA1UPlDPzG5Ow,Design
+tier1,PiXimperfect,@PiXimperfect,UCMrvLMUITAImCHMOhX88PYQ,Design
+tier1,Blender Guru,@blenderguru,UCOKHwx1VCdgnxwbjyb9Iu1g,Design
+tier1,NEVER TOO SMALL,@nevertoosmall,UC_zQ777U6YTyatP3P1wi3xw,Design
+tier1,DamiLee,@damileearch,UCJ_2hNMxOzNjviJBiLWHMqg,Design
+tier1,Secret Base,@SecretBaseSBN,UCDRmGMSgrtZkOsh_NQl4_xw,Sports Storytelling
+tier1,JxmyHighroller,@JxmyHighroller,UC3L9XPe0_FGfRG-CMGtBvFg,Sports Storytelling
+tier1,Foolish Baseball,@FoolishBaseball,UCbW12JIVAdi5NugdakbU33A,Sports Storytelling
+tier1,Thinking Basketball,,UC3HPbvB6f58X_7SMIp6OPYw,Sports Storytelling
+tier1,Jomboy Media,@JomboyMedia,UCl9E4Zxa8CVr2LBLD0_TaNg,Sports Storytelling
+niche,Logically Answered,@LogicallyAnswered,UCZRoNJu1OszFqABP8AuJIuw,Company Case Studies
+niche,Acquired,,UCQWYPqj5rNz0leLLBjHK2OA,Company Case Studies
+niche,Newsthink,@Newsthink,UCIlU5KDHKFSaebYviKfOidw,Company Case Studies
+niche,PolyMatter,@PolyMatter,UCgNg3vwj3xt7QOrcIDaHdFg,Company Case Studies
+niche,Jake Tran,,UCoOjH8D2XAgjzQlneM2W0EQ,Company Case Studies
+niche,James Jani,,UCT0dmfFCLWuVKPWZ6wcdKyg,Company Case Studies
+niche,Good Work,,,Company Case Studies
+niche,Money & Macro,@MoneyMacro,UCCKpicnIwBP3VPxBAZWDeNA,Economics & Finance Essay
+niche,Ben Felix,,UC3UUrdMxUgqv5XITas-qfDg,Economics & Finance Essay
+niche,Two Cents,@TwoCentsPBS,UCL8w_A8p8P1HWI3k6PR5Z6w,Economics & Finance Essay
+niche,Econimate,@Econimate,UCV7OupzIpYe9oIn_QSlyfJw,Economics & Finance Essay
+niche,One Minute Economics,,UCpsroJwsVKQvRH3ZqdvRetQ,Economics & Finance Essay
+niche,Unlearning Economics,,UC4V_jMdRbbTrmBVJB6FDzgw,Economics & Finance Essay
+niche,Principles by Ray Dalio,,UCqvaXJ1K3HheTPNjH-KpwXQ,Economics & Finance Essay
+niche,Freakonomics,@Freakonomics,UCXjf7anLJA4NqUv8kPFIJWA,Economics & Finance Essay
+niche,Planet Money,,,Economics & Finance Essay
+niche,WhiteBoard Finance,@WhiteBoardFinance,UCL_v4tC26PvOFytV1_eEVSg,Economics & Finance Essay
+niche,New Money,,,Economics & Finance Essay
+niche,Y Combinator,@ycombinator,UCcefcZRL2oaA_uBNeo5UOWg,Startups & Venture
+niche,a16z,@a16z,UC9cn0TuPq4dnbTY-CBsm8XA,Startups & Venture
+niche,This Week in Startups,@ThisWeekInStartups,UC1UbgWkb41KrhF824U6t6uQ,Startups & Venture
+niche,20VC,,,Startups & Venture
+niche,All-In Podcast,@allin,UCESLZhusAkFfsNsApnjF_Cg,Startups & Venture
+niche,Foundr,@foundr,UChpWgrkJY_i7F6wwI_TOnrg,Startups & Venture
+niche,Masters of Scale,@MastersofScale,UCQDXdr8B2Ou72uNZynnAt3A,Startups & Venture
+niche,Stanford eCorner,,UCctkeBNtFIOn7Yl_9TTj_4w,Startups & Venture
+niche,Silicon Valley Girl,@SiliconValleyGirl,UCiq1FIgtEK7LRAOB1JXTPig,Startups & Venture
+niche,Indie Hackers,@IndieHackers,UCJiSw1RWy_IZlZMX09UwjCw,Startups & Venture
+niche,Sequoia Capital,,UCWrF0oN6unbXrWsTN7RctTw,Startups & Venture
+niche,Techstars,@Techstars,,Startups & Venture
+niche,Product Hunt,@ProductHunt,,Startups & Venture
+niche,Lightcone Podcast,,,Startups & Venture
+niche,SaaStr,@SaaStr,UCwOILzAcxK5CM2M7oRBuWSg,SaaS/Product/Growth
+niche,Lenny's Podcast,,UC6t1O76G0jYXOAoYCm153dA,SaaS/Product/Growth
+niche,MicroConf,@MicroConf,UCroeMSea_O-xfgDvgbJGVQA,SaaS/Product/Growth
+niche,Nathan Latka,@NathanLatka,UCfCh3e6klXuYuKCoTrG3M1g,SaaS/Product/Growth
+niche,Dan Martell,@danmartell,UCA-mWX9CvCTVFWRMb9bKc9w,SaaS/Product/Growth
+niche,The SaaS Podcast,,,SaaS/Product/Growth
+niche,Dharmesh Shah,@DharmeshSpot,UCtlmq-OcCC9VSAyT5tURPsg,SaaS/Product/Growth
+niche,Justin Kan,@JustinKanTV,UCfRtwc6K_VU9N4OjNnU2P7g,SaaS/Product/Growth
+niche,HubSpot,@HubSpot,UCaAx1xeTgF3rs4rBPDq6-Kw,SaaS/Product/Growth
+niche,Product School,@ProductSchool,UCenQCdOLHgTWv7muEyk6ejw,SaaS/Product/Growth
+niche,AppSumo,@AppSumo,UCRrAZbOmqB3pX7dWHC_-wEQ,SaaS/Product/Growth
+niche,Noah Kagan,@NoahKagan,UCF2v8v8te3_u4xhIQ8tGy1g,SaaS/Product/Growth
+niche,Stripe,@Stripe,UCM1guA1E-RHLO2OyfQPOkEQ,SaaS/Product/Growth
+niche,Paddle,,UCupT7a2RbWCIqlMREHpeKNA,SaaS/Product/Growth
+niche,Starter Story,,UChhw6DlKKTQ9mYSpTfXUYqA,Indie Hacking
+niche,Marc Lou,,,Indie Hacking
+niche,Simon Høiberg,,UCMo28ATCDU0Kn9dpilAF79Q,Indie Hacking
+niche,The Bootstrapped Founder,,UCE04baLC7IFLl85Ot5hQt8g,Indie Hacking
+niche,Justin Welsh,,UCoAnsP_Mm8YDjwSo_MigD8Q,Indie Hacking
+niche,Daniel Vassallo,,,Indie Hacking
+niche,Dagobert Renouf,,UCUm49-O2vppi8VfQBa8FzOQ,Indie Hacking
+niche,Damon Chen,,UCh2EN71Z6-iJATj_Kxe3faw,Indie Hacking
+niche,Ben Tossell,,,Indie Hacking
+niche,builtbynus,@builtbynus,,Indie Hacking
+niche,John Rush,,UCLoCDDR4la6gSksAv9Kepqg,Indie Hacking
+niche,Ilias Ism,,UC6rE-bEFF7RGPjoQkJRf-bQ,Indie Hacking
+niche,Rogue Startups,,UCAVvLdwq5Z_-jo5lRy5Ok2A,Indie Hacking
+niche,Build Your SaaS,,,Indie Hacking
+niche,Greg Isenberg,@GregIsenberg,UCPjNBjflYl0-HQtUvOx0Ibw,AI/Tech Business
+niche,AI Explained,@aiexplained-official,UCNJ1Ymd5yFuUPtn21xtRbbw,AI/Tech Business
+niche,Matthew Berman,@matthew_berman,UCawZsQWqfGSbCI5yjkdVkTA,AI/Tech Business
+niche,Matt Wolfe,@mreflow,UChpleBmo18P08aKCIgti38g,AI/Tech Business
+niche,Dwarkesh Patel,@DwarkeshPatel,UCXl4i9dYBrFOabk0xGmbkRA,AI/Tech Business
+niche,Lex Fridman,@lexfridman,UCSHZKyawb77ixDdsGog4iWA,AI/Tech Business
+niche,The AI Advantage,@aiadvantage,UCHhYXsLBEVVnbvsq57n1MTQ,AI/Tech Business
+niche,Nate B Jones,,,AI/Tech Business
+niche,Riley Brown,,UCDSIX7D8QvF9D45n_lKEhXQ,AI/Tech Business
+niche,Nick Saraev,,UCbo-KbSjJDG6JWQ_MTZ_rNA,AI/Tech Business
+niche,Sabrina Ramonov,,,AI/Tech Business
+niche,Liam Ottley,@LiamOttley,UCui4jxDaMb53Gdh-AZUTPAg,AI/Tech Business
+niche,DeepLearningAI,@Deeplearningai,UCcIXc5mJsHVYTZR1maL5l9w,AI/Tech Business
+niche,Jay Clouse,@jay,UCUoSr3dQcE_MWlRY1WZmCZA,Creator Economy
+niche,Jon Youshaei,@youshaei,UCj8DGOv5P7Ngsh-telMG-pw,Creator Economy
+niche,Creator Support,@creatorsupportshow,UCwayCyXbToTPxYJUBcEx74g,Creator Economy
+niche,1of10 Podcast,@1of10pod,UCFmWPX3f0zi0g--uYziLNxA,Creator Economy
+niche,vidIQ,@vidiq,UCZLFu8bHbwtnIgWLg5UtINw,Creator Economy
+niche,Kallaway,,UCnl8_0CEX3mRPMeg4_xEF9w,Creator Economy
+niche,Channel Makers,,UCbayot0NQ0HWeCs9J8Mx7fA,Creator Economy
+niche,Derral Eves,,UC3pV6eELigzhTjzBUPmT6_A,Creator Economy
+niche,Creator Insider,,,Creator Economy
+niche,Justin Moore,,UC-t_Xf-mPX0ZyLAHkHU2zEA,Creator Economy
+niche,Digital Spaghetti,,,Creator Economy
+niche,Marketing Examples,,UCYkat68FLeW9dZ8wUmQ-COA,Marketing/Distribution
+niche,Neil Patel,@NeilPatel,UCl-Zrl0QhF66lu1aGXaTbfw,Marketing/Distribution
+niche,Ahrefs,@Ahrefs,,Marketing/Distribution
+niche,Semrush,@Semrush,UCj7v9UM1aGx6GR-nsY-9u8w,Marketing/Distribution
+niche,Backlinko,@Backlinko,,Marketing/Distribution
+niche,GaryVee,@garyvee,UCctXZhXmG-kf3tlIXgVZUlw,Marketing/Distribution
+niche,Marketing Against The Grain,,UCGtXqPiNV8YC0GMUzY-EUFg,Marketing/Distribution
+niche,Exit Five,,UC-Vl47nIsmqshrelzP5QnjQ,Marketing/Distribution
+niche,Refine Labs,,UCVXDCQ946qmDz3XoFp7J90Q,Marketing/Distribution
+niche,Demand Curve,,UCtTB2z9eQ3qaQxirE6i7wbg,Marketing/Distribution
+niche,Kit,,UC7uOQK6nAYXbrB2pDeirBFA,Marketing/Distribution
+niche,beehiiv,@beehiiv,UCI80tsW3wYNGEJLxwJo42vw,Marketing/Distribution
+niche,Substack,@Substack,,Marketing/Distribution
+niche,Codie Sanchez,,,Founder Interviews
+niche,The Diary of a CEO,@TheDiaryOfACEO,UCGq-a57w-aPwyi3pW7XLiHw,Founder Interviews
+niche,How I Built This,,UCpgddymxIIzX914mF6BnzzQ,Founder Interviews
+niche,Founders Podcast,,UCYOU289oQio3E7jerlJP5Jg,Founder Interviews
+niche,Invest Like the Best,,,Founder Interviews
+niche,The Knowledge Project,,,Founder Interviews
+niche,Tim Ferriss,,UCznv7Vf9nBdJYvBagFdAHWw,Founder Interviews
+niche,Modern Wisdom,@ChrisWillx,UCIaH-gZIVC432YRjNVvnyCA,Founder Interviews
+niche,The School of Greatness,,UCpxeZOtkfaucYSjyrDfQLEA,Founder Interviews
+niche,Impact Theory,,UCGNp0LDrJrFD9UuTgggNttQ,Founder Interviews
+niche,Valuetainment,,UCIHdDJ0tjn_3j-FS7s_X1kQ,Founder Interviews
+niche,Sweaty Startup,,,Founder Interviews
+niche,Dan Koe,@DanKoe,,One-Person Business
+niche,Dickie Bush,,UC4nkS_3JNb2yFkrMHP3xoBw,One-Person Business
+niche,Nicolas Cole,,UCXot92qgAC0nG45SlKt3PmA,One-Person Business
+niche,Nathan Barry,,UCS8iR4o5fcYAo3TKiRa5e3A,One-Person Business
+niche,Sahil Bloom,@SahilBloom,,One-Person Business
+niche,Ryan Holiday,,,One-Person Business
+niche,James Clear,,UCNyP_FlZIXjnm4nuxfO4r4g,One-Person Business
+niche,Cal Newport,,,One-Person Business
+niche,Tiago Forte,,UCmvYCRYPDlzSHVNCI_ViJDQ,One-Person Business
+niche,Ness Labs,,UCm7Pedg16l7YX7Q1E3-Tndg,One-Person Business
+niche,Derek Sivers,,UCVLsq0_WCBBhhCDKX6Gaz4w,One-Person Business
+tier2,Sabine Hossenfelder,@SabineHossenfelder,UC1yNl2E66ZzKApQdRuTQ4tw,Science & Technology
+tier2,Second Wind,@SecondWindGroup,UC1wZGocgLvopgOqBUFCyIJA,Gaming
+tier2,The Official Channel,@theofficialytchannel,UCcHYe-Qw7qUN5gFWMdj9nNw,Comedy
+tier2,Out of Spec Reviews,@OutofSpecReviews,UCVRZKu68-4tQIk7_3CJ_wKA,Autos & Vehicles
+tier2,Toasty Bros,@ToastyBros,UCwdEr_DVvYp6Maf-OTw7z_w,Science & Technology
+tier2,David Bennett,@DavidBennettPiano,UCz2iUx-Imr6HgDC3zAFpjOw,Education
+tier2,Bjørn Nyland,@bjornnyland,UCG1QcV31eoSaX4rE8avQL4A,Autos & Vehicles
+tier2,The Bioneer,@TheBioneer,UCIh_TPYPqjJuS_-nOfAIlfg,Howto & Style
+tier2,Found And Explained,@FoundAndExplained,UCpM4zrZ9c_apiEj6CApj2yw,Education
+tier2,Hannah Alonzo,@HannahAlonzo,UCGKUQte8RBCNnI_OYpckErg,Entertainment
+tier2,dima_aimbots,@dima_aimbots,UCZxARTFK_HfPftwb-TqDSvg,Gaming
+tier2,Megaprojects,@megaprojects9649,UC0woBco6Dgcxt0h8SwyyOmw,People & Blogs
+tier2,The Linux Experiment,@TheLinuxEXP,UC5UAwBUum7CPN5buc-_N1Fw,Science & Technology
+tier2,Ancient Gameplays,@AncientGameplays,UClxgKTFDjv90AQ_MYWiB1PA,Science & Technology
+tier2,Moon,@Moon-Real,UCmFeOdJI3IXgTBDzqBLD8qg,Education
+tier2,Testing Games,@TestingGames,UCueyCLPsCxjk1ZwtAmu6Gvw,Gaming
+tier2,Rose Anvil,@RoseAnvil,UCId9g4zlQ9BOn6fLKIt1Y0A,Howto & Style
+tier2,Theo - t3․gg,@t3dotgg,UCbRP3c757lWg9M-U7TyEkXA,Science & Technology
+tier2,Modustrial Maker,@modustrial,UC9aRTgvFLqnK1S0RsWZzlMw,Howto & Style
+tier2,SmugAlana,@SmugAlana,UCSE_JyJeiJQvg3RCnSD272Q,People & Blogs
+tier2,Goodnight Moon,@goodnight_moon_asmr,UClMJgjg2z_IrRm6J9KrhcuQ,People & Blogs
+tier2,ScreenCrush,@ScreenCrush,UCgMJGv4cQl8-q71AyFeFmtg,Film & Animation
+tier2,Mr. Beat,@iammrbeat,UCmYesELO6axBrCuSpf7S9DQ,Education
+tier2,Mugiwara No Goofy,@Mugiwaranogoofy,UCFWik502ZpelS6bRiXFzrsA,People & Blogs
+tier2,PC Security Channel,@pcsecuritychannel,UCKGe7fZ_S788Jaspxg-_5Sg,Science & Technology
+tier2,Tech Notice,@theTechNotice,UCRzScB0a-dc6OCYYZlP9qpA,Entertainment
+tier2,captainmidnight,@captainmidnight,UCROQqK3_z79JuTetNP3pIXQ,People & Blogs
+tier2,Task & Purpose,@Taskandpurpose,UCSq3p5NKEtyp5Rjd4ctiEbg,Education
+tier2,upir,@upir_upir,UCWHHWV_tkafsHNZ65V64sNQ,Education
+tier2,Climbing Stuff,@ClimbingStuff,UCrHdpFgAY-aigQXlTcwyGdQ,Sports
+tier2,Alex O'Connor,@CosmicSkeptic,UC7kIy8fZavEni8Gzl8NLjOQ,Education
+tier2,History of the Universe,@HistoryoftheUniverse,UCtRFmSyL4fSLQkn-wMqlmdA,Education
+tier2,Abyssoft,@Abyssoft,UC6I9iYfcBQTCsiGpR3kV1Uw,Gaming
+tier2,The Next Layer,@thenextlayer,UCB5Nin2VBUeNLqamqEVh-2A,Science & Technology
+tier2,Neon Knight,@NeonKnight,UCowewvWdN2UZjM-LwavCrcA,Gaming
+tier2,Upper Echelon,@UpperEchelon,UChI0q9a-ZcbZh7dAu_-J-hg,Gaming
+tier2,HaiX,@HaiX,UCimUoNKeNAXZ7KNYZgq-FyQ,Gaming
+tier2,Alexander Grace,@alexandergrace5350,UCeY3vg1r0KrvuyPOi7T39eA,People & Blogs
+tier2,Sam Reid,@therealsamreid,UCa3t89CuxPJFX2vvgagRUYw,Entertainment
+tier2,Element X,@ElementX,UCRcam0RTtiv85oGAiPpbz6g,Gaming
+tier2,Jarrod'sTech,@JarrodsTech,UC2Rzju32yQPkQ7oIhmeuLwg,Science & Technology
+tier2,EonsOfBattle,@EonsOfBattle,UCDNHPNeWScAC8h8IxtEBtkQ,Howto & Style
+tier2,Nonstop Eurotrip,@NonstopEurotrip,UCBqWe9KKYUavknEaaZLk7cQ,Travel & Events
+tier2,Club Random Podcast,@ClubRandomPodcast,UC8efBuMd2Tsolb5uTfpex3A,Entertainment
+tier2,nectar,@lovecommanectar,UCQCKnN9inc30A9f7IYP5_QA,Entertainment
+tier2,Lextorias,@Lextorias,UCdIQW5tfpES5Ll0kTMibDIA,Entertainment
+tier2,Ballistic High-Speed,@BallisticHighSpeed,UCxdMiqKX7PQuwN53qM0kRZQ,Education
+tier2,Morley Kert,@MorleyKert,UCbtEd1MuY6gd2RpdWqkzXFw,Howto & Style
+tier2,Cantomando,@CantoMando,UCX6J_d8wN4teUGjyVEcplSg,Entertainment
+tier2,TheMisterEpic,@TheMisterEpic,UCJiFgnnYpwlnadzTzhMnX_Q,Gaming
+tier2,Driver61,@Driver61,UCtbLA0YM6EpwUQhFUyPQU9Q,Autos & Vehicles
+tier2,Hardware Haven,@HardwareHaven,UCgdTVe88YVSrOZ9qKumhULQ,Science & Technology
+tier2,Stewart Hicks,@stewarthicks,UCYAm24PkejQR2xMgJgn7xwg,Education
+tier2,History of Everything Podcast,@historyofeverythingpodcast,UCGeYShtGwQx9JO9CLFxGEBQ,Entertainment
+tier2,Samcrac,@Samcrac,UCtn2hU9HKYQAgDtwrhux7Sw,Autos & Vehicles
+tier2,Simon d'Entremont,@simon_dentremont,UCH6acC9jnug-mI4vdGvuDbA,Education
+tier2,Two Bit da Vinci,@TwoBitDaVinci,UCEgYhf84VjXDz-W7a9-rdCQ,Science & Technology
+tier2,Unseen,@unseentruecrime,UCVtHlqfvXn-6m6A2IWUB8MQ,People & Blogs
+tier2,ThiccFilA,@thiccfila,UCpyLLLxBL7zL-f3P_D-bKGg,Gaming
+tier2,Dammit Jeff,@DammitJeff,UCXOSur_wiS9TK0WUhJrYrlA,Science & Technology
+tier2,Colonello,@ColonelloRS,UCFTIJTxUiB35ETHGhNvQvOA,Gaming
+tier2,Invicta,@InvictaHistory,UCwO-UgquohXwoe7f0e6lMnw,Education
+tier2,TLDR Business,@TLDRbusiness,UCEVRlkXYhvrtfdqRNvydl3w,People & Blogs
+tier2,ReligionForBreakfast,@ReligionForBreakfast,UCct9aR7HC79Cv2g-9oDOTLw,Education
+tier2,Unsolicited advice,@unsolicitedadvice9198,UCW71hQg1kDxmFIfijA8dL0Q,Education
+tier2,Linkus7,@Linkus7,UCAnzaHhB0ONtwDkYdc3MFCw,Gaming
+tier2,Samuel Nam,@thesamuelnam,UCovagaiL6pBYWfvThaXVniA,People & Blogs
+tier2,Enrico Tartarotti,@enricotartarotti,UCuQT7Vc3OjjZuGkqehNxb6w,Science & Technology
+tier2,Lancelloti,@lancelloti.,UC0SrgAKjftBuzHMfRZSjt7g,People & Blogs
+tier2,Tek Syndicate,@teksyndicate,UCNovoA9w0KnxyDP5bGrOYzg,Science & Technology
+tier2,Jacob R,@jrob0021,UCf-z09Umbl8I21CwMpTLoyQ,Gaming
+tier2,Indently,@Indently,UCuudpdbKmQWq2PPzYgVCWlA,Education
+tier2,Cara Nicole,@thefinancialfreedomgirl,UCm5iBOcQ0GET_2FqFI61QDA,Education
+tier2,Xander Budnick,@XanderBudnick,UCDoJIpPvtEwFvfNXsZvCqKw,Travel & Events
+tier2,CyberCPU Tech,@CyberCPU,UCMuAUiKC29C5qM6_ZTY9Xww,Science & Technology
+tier2,mattbatwings,@mattbatwings,UCz28y3fThmxHaIh7Zl-i6KA,Gaming
+tier2,Astroid Videos,@AstroidmaniaVideos,UCtykdsdm9cBfh5JM8xscA0Q,Gaming
+tier2,Sisyphus 55,@Sisyphus55,UCDETFHKteb-C_EaXmRKvP4w,Film & Animation
+tier2,cam shand,@camshand,UCMPtzN8fnhHLpihCT1QvFZw,Science & Technology
+tier2,The Command Zone,@commandcast,UCLsiaNUb42gRAP7ewbJ0ecQ,Gaming
+tier2,royalG,@royalgftw,UCl6_uXZU_bNtyrLvt89pmaQ,Gaming
+tier2,NK's Wrld,@NkirukasWrld,UCX2kKHcWhfW6tPPY5FeVscQ,Entertainment
+tier2,MTGGoldfish,@MTGGoldfish,UCZAZTSd0xnor7hJFmINIBIw,Gaming
+tier2,MegaBuilds,@MegaBuildsYT,UC6TY36Ys_J6UPKd75TpRuUw,Entertainment
+tier2,Hardware Unboxed,@Hardwareunboxed,UCI8iQa1hv7oV_Z8D35vVuSg,Science & Technology
+tier2,savagegeese,@savagegeese,UCgUvk6jVaf-1uKOqG8XNcaQ,Autos & Vehicles
+tier2,Gabe Follower,@gabe.follower,UCqpWX1aVv2Nnsp8sxuLUIFg,Gaming
+tier2,LS Mark,@LSMark,UCRELfrtyz_teOEQXjF04BIA,Entertainment
+tier2,Action Retro,@ActionRetro,UCoL8olX-259lS1N6QPyP4IQ,Science & Technology
+tier2,WesHammer,@weshammer,UCSDj6ttwzj2sr464jDdg_pA,Entertainment
+tier2,Chael Sonnen,@ChaelSonnenOfficial,UCRlvF4jIeBWqXJDGNXfPyVw,Entertainment
+tier2,Macho Nacho Productions,@MachoNachoProductions,UC4CsqctrGOn4NTz09sAhXwQ,Gaming
+tier2,Amir Odom,@amirxodom,UCu28JGd1UDoQRlZZtG5Qrcw,People & Blogs
+tier2,Banana Ballistics,@bananaballistics,UCmEZqGF0jU8o1OeoecjIE2A,Entertainment
+tier2,ItsCbdBro,@itscbdbro151,UCLdsUnd-iSZbOZoNv6mzbWA,Comedy
+tier2,Raid Owl,@RaidOwl,UC9evhW4JB_UdXSLeZGy8lGw,Entertainment
+tier2,Virre CS2,@VirreCSGO,UCC6CbMzckAgAz-8MVul2IPA,Gaming
+tier2,Johnny 2 Cellos,@Johnny2Cellos,UCsAJ-ixo0XLqMmiJkH-e1cA,Entertainment
+tier2,Sideprojects,@Sideprojects,UC3Wn3dABlgESm8Bzn8Vamgg,Education
+tier2,Chef Brian Tsao,@ChefBrianTsao,UCjfnokf-gMED7xQO6pomK0g,Entertainment
+tier2,CLR Bruce Rivers,@CLRBruceRivers,UCz0HITWbcUYEHi3TZXTyFrw,People & Blogs
+tier2,Joshua Fluke,@JoshuaFluke1,UC-91UA-Xy2Cvb98deRXuggA,People & Blogs
+tier2,Reel Rejects,@ReelRejects,UC7_WiJnJxpm4MRNesRttzWg,Entertainment
+tier2,Pottery to the People,@PotterytothePeople,UCjrb6YumTXFixchqoGyULkg,Howto & Style
+tier2,My name is Byf,@MynameisByf,UCQZFAQPTQtrFrTu6Hb4vwsw,Gaming
+tier2,Search Party,@SearchParty,UC7KbIaEOuY7H2j-cvhJ3mYA,Sports
+tier2,bycloud,@bycloudAI,UCgfe2ooZD3VJPB6aJAnuQng,Science & Technology
+tier2,Warfronts,@warographics643,UC9h8BDcXwkhZtnqoQJ7PggA,Education
+tier2,XP to Level 3,@XPtoLevel3,UC1YDVwTL5M_TVivEdTbfKrA,Entertainment
+tier2,IAmRob,@IAmRob,UCTrEUd3NQN34Nm42hkB3C7g,Gaming
+tier2,Vincent Chan,@VincentChan,UCPa0bvFsR1mbBpk5mIPFGLA,Education
+tier2,Jeff Geerling,@JeffGeerling,UCR-DXc1voovS8nhAvccRZhg,Science & Technology
+tier2,Sarah Lavender ASMR,@SarahLavenderASMR,UCDwR_uew-XkbO0RjUAgrUug,Entertainment
+tier2,MyLifeOutdoors,@MyLifeOutdoors,UCmor-2SRB1E9dHMbcr397_Q,Travel & Events
+tier2,Wham Baam Teslacam,@WhamBaamTeslacam,UCbMoDtZ6Ani-eyHzCvxeVCw,Autos & Vehicles
+tier2,Proper Honest Tech,@ProperHonestTech,UCi7eZm4CkFiLEZ4tF4Er4lA,Science & Technology
+tier2,serpentza,@serpentza,UCl7mAGnY4jh4Ps8rhhh8XZg,People & Blogs
+tier2,lekoen,@lekoen,UCQ--6IcoX-2-mFRHrCyqxaw,Gaming
+tier2,Amateur Chemistry,@Amateur.Chemistry,UCfCpaK7yb4g1Mih4jC262sQ,Science & Technology
+tier2,FloatHeadPhysics,@Mahesh_Shenoy,UCGfFUc6eWxfbtjYeun6r9xg,Education
+tier2,"I'm Autistic, Now What?",@imautisticnowwhat,UC5pWjSetrqTg7BWwclunyGA,People & Blogs
+tier2,Juxtopposed,@juxtopposed,UCa8W2_uf81Ew6gYuw0VPSeA,Entertainment
+tier2,Duchess Celestia,@DuchessCelestia,UC4hU7FO7uFJstiJYVCjlZbg,Entertainment
+tier2,Business Basics,@BusinessBasicsYT,UCfWNZIJkm268rLO_yeRlcww,Education
+tier2,Water CS2,@watercs,UCI-nzv3L-nGAuO62GGRGKAg,Gaming
+tier2,Frame Voyager,@FrameVoyager,UCmXGDFnFh95WlZjhwmA5aeQ,Film & Animation
+tier2,In Depth Tech Reviews,@IDTR,UCBKhdILeDie8iLkap216g7g,Science & Technology
+tier2,Tolarian Community College,@TolarianCommunityCollege,UC7-hR5EfgpM6oHfiGDkxfMA,Gaming
+tier2,SmoshCast,@smoshcast,UCEyodonqP_80YrDvattntmw,Comedy
+tier2,Daniel Owen,@danielowentech,UC_ozUuauyPf1CgXztIWTOGA,Science & Technology
+tier2,renyan,@renyan,UCOYB8tMf8YAtJ3vhQ3wZiGA,Gaming
+tier2,JimmyTheGiant,@JimmyTheGiant,UCWYRT-NhEqkZ_afrqEgxYOQ,Entertainment
+tier2,Bitt3rSteel,@Bitt3rSteel,UC4tWW-toq9KKo-HL3S8D23A,Gaming
+tier2,Greg Salazar,@GregSalazar,UCmbkRUS_4Efdt5UIhwNqtcw,Science & Technology
+tier2,DoctorSwellman,@DoctorSwellman,UCokRnGdjHyhUe411IgNm9zg,Gaming
+tier2,Steak and Eggs Podcast,@steakandeggspod,UCkAsdQZolgJdKmZ3T3zn-dA,Entertainment
+tier2,TheGamerFromMars,@TheGamerFromMars,UCJ6z_yj_dDNrhn-c8ZyKV4g,Education
+tier2,Mentour Now!,@MentourNow,UCTbcSRduRJJTMaQhUVqywRw,Science & Technology
+tier2,Nick's Strength and Power,@NicksStrengthandPower,UCEr4irFkzHnhPt0uG8lOpug,Sports
+tier2,Alexander Bromley,@AlexanderBromley,UCclRFAVSUGe8cu9JkvY6nNA,Education
+tier2,TDM_Heyzeus,@TDMHeyzeus,UCFw7eDRrQrsFBJ_8YihFKaQ,Gaming
+tier2,The Iron Snail,@TheIronSnail,UC-0kjvCj9Z_pL_yH648Uq7w,Howto & Style
+tier2,Jess of the Shire,@Jess_of_the_Shire,UCqBrzhj6ci7NdwTCK-YN2fA,Education
+tier2,Ambition Strikes,@AmbitionStrikes,UC5OdB-sGz9atv-tJINwWOTg,Autos & Vehicles
+tier2,WheezyWaiter,@wheezywaiter,UCQL5ABUvwY7YoW5lgMyAS_w,Comedy
+tier2,Brian Lagerstrom,@BrianLagerstrom,UCn5fhcGRrCvrmFibPbT6q1A,Howto & Style
+tier2,Hindsight,@HindsightYT,UCQZh7dlICtR6CPtB9R_ZzYA,Education
+tier2,ETA PRIME,@ETAPRIME,UC_0CVCfC_3iuHqmyClu59Uw,Gaming
+tier2,The Backlogs,@TheBacklogs,UC6LBo0GXFaUtf-mWccqfw-w,Gaming
+tier2,Eric Parker,@EricParker,UCqP87_tOqZczGdExeEz0prg,Science & Technology
+tier2,Luke Miani,@lukemiani,UC3c8H4Tlnm5M6pXsVMGnmNg,Science & Technology
+tier2,Yammie Noob,@yammienoob,UCkegEsZItEPQNItECCZA_pw,Comedy
+tier2,Big Dan Gaming,@BigDanGaming,UCiG8OfmqcSlydMluaEfkHgQ,Gaming
+tier2,ThatsGoodSports,@thatsgoodsports,UCew5br5cO1ZKO7Z_F1WA8Bg,Sports
+tier2,Riloe,@riloegaming,UChRxI4p6X8u7vCaRmpHK-rw,Gaming
+tier2,Spencer Cornelia,@SpencerCornelia,UCV0OPCa5_LS8SWp118FRHIA,People & Blogs
+tier2,Skill Up,@SkillUp,UCZ7AeeVbyslLM_8-nVy2B8Q,Gaming
+tier2,3D Printing Nerd,@3DPrintingNerd,UC_7aK9PpYTqt08ERh1MewlQ,Science & Technology
+tier2,Jimmy Kim,@jimmykimtv,UCOU2PEQuXiz4JsfEtW3frhA,Travel & Events
+tier2,ConnorDawg,@ConnorDawg,UCoil_VoKvJY4kdlBOZv974w,Entertainment
+tier2,der8auer EN,@der8auer-en,UCGsaijjOJshS2_ZmMNZgS-g,Science & Technology
+tier2,The Coding Sloth,@TheCodingSloth,UCxVPH8W2ayMey1-b0SY8rBQ,Education
+tier2,rctestflight,@rctestflight,UCq2rNse2XX4Rjzmldv9GqrQ,Science & Technology
+tier2,Rowan J Coleman,@RowanJColeman,UCPuIelJAFD65XeuafQAu-tA,Film & Animation
+tier2,Zach's Tech Turf,@ZachsTechTurf,UCBS1NUWY7oC6FFHaXQy4zAA,Gaming
+tier2,Nicole Rafiee,@NicoleRafiee,UCw8_yg1camlWnYfX_0tfECw,Entertainment
+tier2,chaomix,@chaomix,UCQt7F94Hxwc5YLVCcFJ1ckw,Gaming
+tier2,F.D Signifier,@FDSignifire,UCgi2u-lGY-2i2ubLsUr6FbQ,Education
+tier2,Moon Channel,@moon-channel,UCHhnS5M4EeNduNu5vP80L0w,Gaming
+tier2,The Cherno,@TheCherno,UCQ-W1KE9EYfdxhL6S4twUNw,Education
+tier2,Internet Anarchist,@InternetAnarchist,UC_iUeUzozCHEReJ-shKcCYA,Entertainment
+tier2,Cinema Therapy,@CinemaTherapyShow,UCCYX4s1DCn51Hpf1peHS30Q,Film & Animation
+tier2,mattyballz,@mattyballz,UC7bxFmhgSQe4aMAwIw-lzsQ,Entertainment
+tier2,Panjno,@Panjno,UCXKZHfs9sDLYV9HDuz9MLDA,Gaming
+tier2,Senpai Gaming,@Senpai,UCATWC1JSlhzmYeDbjnS8WwA,Howto & Style
+tier2,Hardware Canucks,@HardwareCanucks,UCTzLRZUgelatKZ4nyIKcAbg,Science & Technology
+tier2,Odysseas,@odysseas__,UCQjBsscIa_mgEnSvWpm_9vw,Education
+tier2,Chris James,@ChrisJamesTV,UCmVqFzyXrhU0vhBAGc_DgBQ,Comedy
+tier2,Angry Cops,@AngryCops,UCN3rhkHmloHwqgat8LHk2yg,Comedy
+tier2,Undecided with Matt Ferrell,@UndecidedMF,UCjtUS7-SZTi6pXjUbzGHQCg,Science & Technology
+tier2,Sandboxx,@SandboxxApp,UCNPMEL4N_kfEC-w2A6CuPGg,Education
+tier2,Paul's Hardware,@paulshardware,UCvWWf-LYjaujE50iYai8WgQ,Science & Technology
+tier2,The Punk Rock MBA,@ThePunkRockMBA,UCjewxGh1Gx5i5Uzxn0v-TPw,Entertainment
+tier2,Aztecross,@AztecrossGaming,UClbllR4Tx-lhYJyrpu1sA4A,Gaming
+tier2,Biffa Plays Indie Games,@BiffaPlaysCitiesSkylines,UCYzO4HZxgXc2UJQD5bIo8AQ,Gaming
+tier2,Accented Cinema,@AccentedCinema,UCH_VqR5rFFhgjZmM31xA3Ag,Education
+tier2,Cool Worlds,@CoolWorldsLab,UCGHZpIpAWJQ-Jy_CeCdXhMA,Science & Technology
+tier2,Ryan George,@RyanGeorge,UCh9IfI45mmk59eDvSWtuuhQ,Comedy
+tier2,Zack Freedman,@ZackFreedman,UCUW49KGPezggFi0PGyDvcvg,Science & Technology
+tier2,TechHut,@TechHut,UCjSEJkpGbcZhvo0lr-44X_w,Science & Technology
+tier2,Good Areas with Jarrod Kimber,@JarrodKimberYT,UCgxAV5Px6mAlbjh0-AU9xIA,Sports
+tier2,Smart Home Solver,@SmartHomeSolver,UCwOBG77Tm8cE24FPxHb_abw,Science & Technology
+tier2,Aevy TV,@aevytv,UCA295QVkf9O1RQ8_-s3FVXg,Education
+tier2,Brain Blaze,@brainblaze6526,UCYY5GWf7MHFJ6DZeHreoXgw,Entertainment
+tier2,fpt.,@FrontPageTech,UC8jkbVLPvztz8TuE98OYo8Q,Science & Technology
+tier2,NCHammer 23,@NCHammer23,UCr8XdVBXUrjEYX3nxobTmIQ,Gaming
+tier2,William Spaniel,@Gametheory101,UCJDIGW0ywWw9Kh9_vtwqxXA,Education
+tier2,PC Builder,@PCBuilderChannel,UC0uAeNHLLuAovOTHI-aOZiQ,Science & Technology
+tier2,iDevice Central,@idevicecentral,UCAc5-CySN7SKYiNPznLIflQ,Science & Technology
+tier2,XEETECHCARE,@XEETECHCARE,UCTqMx8l2TtdZ7_1A40qrFiQ,Science & Technology
+tier2,The Civil Rights Lawyer,@thecivilrightslawyer,UCcth5uVYORmu5Cu15ZjpzuQ,Education
+tier2,LegitStreetCars,@LegitStreetCars,UCT-2OPZT6P8j4nEKW3DXpOA,Autos & Vehicles
+tier2,Christian Lempa,@christianlempa,UCZNhwA1B5YqiY1nLzmM0ZRg,Science & Technology
+tier2,TigerBelly,@TigerBelly,UCIyIoM_Nd8HtY19fuR_ov2A,Entertainment
+tier2,Fallout Plays,@FalloutPlays,UCMlqYSFcNTrxDQO_T9GCsjg,Gaming
+tier2,Sauce Stache,@SauceStache,UC_oqZXtcxfJTaw1j2M1H1XQ,Entertainment
+tier2,Core Dumped,@CoreDumpped,UCGKEMK3s-ZPbjVOIuAV8clQ,Science & Technology
+tier2,The Space Race,@TheSpaceRaceYT,UCeMcDx6-rOq_RlKSPehk2tQ,Science & Technology
+tier2,Drachinifel,@Drachinifel,UC4mftUX7apmV1vsVXZh7RTw,Education
+tier2,OzTalksHW,@OzTalksHW,UC6Jxh95N32m1JvKG_-fQ6QQ,Science & Technology
+tier2,Brian Sutterer MD,@BrianSuttererMD,UCHlBaw2X5iYQGJhd5v718Zw,Sports
+tier2,Signified B Sides,@signifiedbsides1129,UCInOR_Jhe-MH-IDSJ2BSOVA,People & Blogs
+tier2,Stud Pack,@StudPack,UCjG94SagJZoyPggcBhUdFCA,Howto & Style
+tier2,Dr Ben Miles,@DrBenMiles,UCUeZBocfxALSUdOgNJB5ySA,Science & Technology
+tier2,Tech YES City,@techyescity,UC9Tn-atYOt8qZP-oqui7bhw,Howto & Style
+tier2,How To Make Everything,@htme,UCfIqCzQJXvYj9ssCoHq327g,Education
+tier2,Scotty,@Scottysvlog69,UCRxT4Zw1Oj-VvgDMWrtJUPQ,Entertainment
+tier2,ODS,@OfficialDuckStudios,UCyuj5evMBVwyGrqfoKegmBw,Comedy
+tier2,How History Works,@HowHistoryWorks,UCb9mpGh9PQjFXOG_irzrFoA,Education
+tier2,Simon Clark,@SimonClark,UCRRr_xrOm66qaigIbwFLvbQ,Science & Technology
+tier2,matttt - comic & manga history,@mattwith4ts,UC3d64X0YAFQHxAOXN49B10w,Entertainment
+tier2,SciManDan,@SciManDan,UCRtsZ5Iak9wSLsQLQ3XOAeA,Science & Technology
+tier2,Curious Droid,@CuriousDroid,UC726J5A0LLFRxQ0SZqr2mYQ,Science & Technology
+tier2,IWinToLose Gaming,@IWinToLose,UCHMnsOPDgrjWvjHXZp-xvqg,Gaming
+tier2,Tom Calton,@TomCalton,UCLSRffnNNqWn6juq5PsBRIA,Howto & Style
+tier2,Metatron,@metatronyt,UCIjGKyrdT4Gja0VLO40RlOw,Education
+tier2,ProjectAir,@Project-Air,UCPCw5ycqW0fme1BdvNqOxbw,Science & Technology
+tier2,Hazzor,@HazzorPlaysGames,UCWsNpOB-Nbp8CBHqjiIuCRg,Gaming
+tier2,Oliur / UltraLinx,@Oliur,UCzJjUHizQfPYywqt1mSEMww,Science & Technology
+tier2,Created Tech,@CreatedTech,UCUq3Rn72jfQ-86CaCxj7XzA,Science & Technology
+tier2,jackisanerd,@jackisanerd,UCTjqo_3046IXFFGZ_M5jedA,People & Blogs
+tier2,The Iced Coffee Hour,@TheIcedCoffeeHour,UCMSYZVlQmyG8_2MkIKzg0kw,Education
+tier2,Dr. Becky,@DrBecky,UCYNbYGl89UUowy8oXkipC-Q,Science & Technology
+tier2,Blaine Simple,@BlaineSimple,UC7Je57UJURMIx6lrXr3zO4g,Gaming
+tier2,Amy Kay ASMR,@AmyKayASMR,UCCOto-kMfW8FA-nRH54F9Dg,People & Blogs
+tier2,Zach Star Himself,@ZachStarHimself,UC2O2xML7kL6Rbv3fjyi74xA,Comedy
+tier2,Konpeki,@CoachKonpeki,UCv1zbx03PIvqG8cHNpWWWUw,Gaming
+tier2,HannahTheHorrible,@HannahTheHorrible,UCoQV-ivDOoLVXRO-1ckWxJg,Entertainment
+tier2,HVACR VIDEOS,@HVACRVIDEOS,UC5Pnrxqqg4BLTsfsUzWw5Pw,Education
+tier2,James Bruton,@jamesbruton,UCUbDcUPed50Y_7KmfCXKohA,Science & Technology
+tier2,laowhy86,@laowhy86,UChvithwOECK5g_19TjldMKw,People & Blogs
+tier2,TheKknowley,@TheKknowley,UCaPN1wZLtKggK-CL-HObvlg,Gaming
+tier2,KAI ZAMMIT,@kaizammit,UCAYSiS5WCd_hRhENV7t6VoA,Education
+tier2,Stumpy Nubs (James Hamilton),@StumpyNubs,UCstwpLSByklww1YojZN-KiQ,Howto & Style
+tier2,Phil Edwards,@PhilEdwardsInc,UCb_MAhL8Thb3HJ_wPkH3gcw,Education
+tier2,Bishu,@welcome2bishu,UCvSpVThzt4riOtmyWjtMGug,Entertainment
+tier2,Spilling The Milk,@SpillingTheMilk,UClFmbs3Ox9z0iPOW8rkxmOg,Entertainment
+tier2,TLDR Daily,@TLDRdaily,UCz_3xlMTVUYYTQqCfh9lD7w,People & Blogs
+tier2,SuperfastMatt,@SuperfastMatt,UCU5adS8d-YX7GbJcnH0x6uA,Autos & Vehicles
+tier2,Comic Drake,@ComicDrake,UC9lNNtAARC-n0WC7tm-884Q,Entertainment
+tier2,Cogan Lollins,@coganLollins,UCNZxMWs5KlqDjg_UndHDwuw,Entertainment
+tier2,Skill Capped Challenger LoL Guides,@skillcapped,UCFl1mGlf5j0Qno1Kxnyv6FA,Gaming
+tier2,Sensei Seth,@SenseiSeth,UCXYOXWWqgtSrk27402V_JMw,Sports
+tier2,Scary Interesting,@ScaryInteresting,UCNXvmGafmrtJ7VPSqjRRbwg,Entertainment
+tier2,Modern Vintage Gamer,@ModernVintageGamer,UCjFaPUcJU1vwk193mnW_w1w,Gaming
+tier2,jOhnZoid,@johnzoid74,UC8RhfvtFeIlIfXzS_D_T9Ug,Science & Technology
+tier2,Nico Leonard,@NicoLeonard,UCXPXfAAo-yV6Y-0PZecwBLw,Entertainment
+tier2,MrTommo2304,@MrTommo2304,UCYFs2-4tZxKhvKuBAFydD-A,Entertainment
+tier2,NationSquid,@nationsquid,UCt_0qjzmxopG3leL3OuvlFQ,Education
+tier2,BionicPIG,@BionicPIGtv,UCKyCNNJMe7dqlHhA8TRbe2A,Entertainment
+tier2,The Modern Rogue,@ModernRogue,UC42VsoDtra5hMiXZSsD6eGg,Howto & Style
+tier2,The Canadian Lad,@TheCanadianLad,UCRI00CwLZdLRCWg5BdDOsNw,People & Blogs
+tier2,J.J. McCullough,@JJMcCullough,UCyhOl6uRlxryALlT5yifldw,Education
+tier2,Charles Cornell,@CharlesCornellStudios,UC4PIiYewI1YGyiZvgNlJNrA,Education
+tier2,Andy Math,@AndyMath,UC6KhU3AMLHC-qv7tj0ZJduw,Education
+tier2,The Swedish Maker,@TheSwedishMaker,UCyOAVCziqjvJcFO16yDqezQ,Howto & Style
+tier2,Blarg,@BlargMyShnoople,UCorikuuyFz1dZLo3N9nHc4w,Gaming
+tier2,HowToMen,@howtomen,UCqjVP9gAanUGFgTA5BRDvyA,Howto & Style
+tier2,Cile ST,@Cile,UC8GI5pTnHATgRK6vgWhu_-A,Science & Technology
+tier2,Integza,@integza,UC2avWDLN1EI3r1RZ_dlSxCw,Science & Technology
+tier2,Administrative Results,@AdministrativeResults,UC3QjBcBCtS4I-OWKpTBBFWA,Entertainment
+tier2,Squidmar Miniatures,@SquidmarMiniatures,UCDvZTWvHZPTxJ4K1yTD2a1g,Howto & Style
+tier2,RennsReviews,@RennsReviews,UCLfE_XQ_Xfmsh-N1iwS3PtQ,Gaming
+tier2,PetaPixel,@PetaPixel,UCoJP9pYqZjiJOlR4UWdPhow,Science & Technology
+tier2,Bright Sun Films,@BrightSunFilms,UC5k3Kc0avyDJ2nG9Kxm9JmQ,Entertainment
+tier2,Pillar of Garbage,@PillarofGarbage,UCx7XOnnm5NYz6JxUuG_dSVw,Entertainment
+tier2,ModBot,@ModBotArmy,UCCS6ZRelvETSbA53xFEsa6w,Education
+tier2,CZsWorld,@CZsWorld,UCVqcIL9ver6C68f_q6t4kMg,Film & Animation
+tier2,Crosstalk Solutions,@CrosstalkSolutions,UCVS6ejD9NLZvjsvhcbiDzjw,Science & Technology
+tier2,Thomas Flight,@ThomasFlight,UCUyvQV2JsICeLZP4c_h40kA,Film & Animation
+tier2,Matt Lowne,@MattLowne,UCiW7-IEQCTqS9l7223whHZA,Gaming
+tier2,Broey Deschanel,@BroeyDeschanel,UCl8W0iKeGjXnGYwOxV8BUOg,Entertainment
+tier2,Technicals,@Technicals,UCZtN8iRZLufjebiFLkkWe4A,Gaming
+tier2,Decoding the Unknown,@decodingtheunknown2373,UCZdWrz8pF6B5Y_c6Zi6pmdQ,People & Blogs
+tier2,Bellular Warcraft,@Bellular.Warcraft,UCwiaPYufmQOq5F1TI-FzQhw,Gaming
+tier2,Denki,@Denki,UCOCCcqrqdsEqlkMjZwEYwSA,Science & Technology
+tier2,OfficialInvictus,@OfficialInvictus,UCUhTw_yfQfuBJwZulXGh6dQ,Gaming
+tier2,TMG Studios,@itsthetmgshow,UC4sf8XtH_uXnwNP699luQVQ,Comedy
+tier2,Gamer Meld,@GamerMeld,UCkK4Tzb9ieuAhcyWUZnLBBQ,Science & Technology
+tier2,Baggage Claim,@BaggageClaim,UCayZHNob_pvVyP3mJuHIIiA,People & Blogs
+tier2,bitluni,@bitluni,UCp_5PO66faM4dBFbFFBdPSQ,Science & Technology
+tier2,New Mind,@NewMind,UC5_Y-BKzq1uW_2rexWkUzlA,Education
+tier2,D0cC,@D0cCTV,UCfE6Lnbw7U3DES5o_Fl6MJA,Gaming
+tier2,JuiceHead,@JuiceHead3,UCLdPUOIBv-O0mTWtUBaQNtg,Gaming
+tier2,MMA On Point,@MMAOnPoint,UCbQ_WJsfwZvrSYHv6ywzyOA,Sports
+tier2,Binkov's Battlegrounds,@Binkov,UCPdk3JuQGxOCMlZLLt4drhw,Entertainment
+tier2,Arvin Ash,@ArvinAsh,UCpMcsdZf2KkAnfmxiq2MfMQ,Science & Technology
+tier2,Popo Medic,@PopoMedic,UCZO_rA62WyBZCeTTW6BSjvQ,Entertainment
+tier2,Lost in the Pond,@LostinthePond,UCqabPJa-N6ORAlO5yMBtWXg,Comedy
+tier2,HiddenXperia,@HiddenXperia,UCtn44Ql28bZ6g4AkxwXCA_Q,Gaming
+tier2,Nostalgia Nerd,@Nostalgianerd,UC7qPftDWPw9XuExpSgfkmJQ,Education
+tier2,Financial Audit - Follow Ups,@financialauditfollowups,UCAqAp1uh_5-tmEimhSqtoyw,People & Blogs
+tier2,Tech Based,@TechBased,UCKesxxNSzg_zOEjQrcec5Og,Science & Technology
+tier2,Purplecliffe,@Purplecliffe,UCrer50j4M2Lv9wda2ZpqzRA,Gaming
+tier2,Britt Pearce,@BrittPearceWatches,UCw9nAWsTfosuUeWYNDUmVdg,Howto & Style
+tier2,That Boy Aqua,@ThatBoyAqua,UCwKY6YKl0-amtFsfYEDpMkA,Gaming
+tier2,GhillieMaster,@GhillieMaster,UC1PhTs67PPip_Ys0_xmk8Bg,Gaming
+tier2,Shesez,@BoundaryBreak,UCHTnEwQKNwm49CQeCVZogMw,Gaming
+tier2,The Cosmonaut Variety Hour,@cosmonautvarietyhour,UCqTYHSnBUXZamsVcOlQf-fg,Entertainment
+tier2,FREESTYLEBENDER,@FreeStylebender,UC1oigGPZ4A6atKCnj17ow8Q,Sports
+tier2,gupp,@gupp,UCZ8f38Vn2jq950NQiS5Qx4Q,Gaming
+tier2,Bizarre Beasts,@BizarreBeasts,UC9Lp_AA5M2cMGrlvnnIns-g,Education
+tier2,Psychology with Dr. Ana,@AnaPsychology,UCOxhlNofmYH-MRC36TURUGw,Education
+tier2,Sub Brief,@SubBrief,UC9bMgCQyFNaMPsK9GtzM5dQ,Education
+tier2,Asianometry,@Asianometry,UC1LpsuAUaKoMzzJSEt5WImw,Education
+tier2,NerdNest,@NerdNest,UCiC38Llz5e3qR6EaQAGlWvw,Gaming
+tier2,ambiguousamphibian,@ambiguousamphibian,UCSDiMahT5qDCjoWtzruztkw,Gaming
+tier2,Rima Evenstar,@rimaevenstar,UCMu0kCEd-pXGOHJi1hL3Vyg,Entertainment
+tier2,Slidebean,@slidebean,UC4bq21IPPbpu0Qrsl7LW0sw,Science & Technology
+tier2,Datto,@DattoDoesDestiny,UCkmAjbIecTIjTQctolYeuDw,Gaming
+tier2,Nathaniel Bandy,@NathanielBandy,UCRwczJ_nk1t9IGHyHfHbXRQ,Gaming
+tier2,NOT ANOTHER COOKING SHOW,@NOTANOTHERCOOKINGSHOW,UCuL-5ytBmu6KG0BwjSFaD0g,Education
+tier2,Wine About It,@WineAboutItPodcast,UCotpsO5-apJVUfsiieSb71g,Entertainment
+tier2,LackLuster,@LackLusterMedia,UCbEPXqDvej-3mciZxwYmdew,Education
+tier2,Andrew Tsai,@Andytizer,UCJ-hl32h5CokBhlGu95C1Xg,Gaming
+tier2,Ali Dawah,@AliDawah,UCK9GD2WRxJxbDz9croru9UQ,Film & Animation
+tier2,SC Valorant Guides,@skillcappedvalorant,UCre4LlH_zPpgeUVvBGCMqcA,Gaming
+tier2,CGMatter,@CGMatter,UCy1f4m64dwCwk8CBZ_vHfPg,Film & Animation
+tier2,Garnt,@GarntM,UCOv3Z7230GFKHdACf7zJleg,Film & Animation
+tier2,Luetin09,@Luetin09,UC8RfCCzWsMgNspTI-GTFenQ,Gaming
+tier2,The History Guy: History Deserves to Be Remembered,@TheHistoryGuyChannel,UC4sEmXUuWIFlxRIFBRV6VXQ,Education
+tier2,Shadiversity,@shadiversity,UCkmMACUKpQeIxN9D9ARli1Q,Education
+tier2,Brett Kollmann,@BrettKollmann,UCYzfVBuCfGz-oF3aOCGgO5g,Sports
+tier2,Justin Wong,@jwonggg,UC98DqRRDSGQ0y68XEihDQzw,Gaming
+tier2,PSR,@PrintShootRepeat,UCKp6m5XlXZp4cxmprybkFBw,Science & Technology
+tier2,Spacedock,@Spacedock,UCfjaAUlTZRHJapJmCT6eyIg,Entertainment
+tier2,Bernadette Banner,@bernadettebanner,UCSHtaUm-FjUps090S7crO4Q,Education
+tier2,LegendofTotalWar,@LegendofTotalWar,UCwgoZXczzKRm4eurUNL9srg,Gaming
+tier2,EVScape,@EVScape,UCTP6kt3N8UyBNO6RANr6AIg,Gaming
+tier2,sydsnap,@sydsnap,UCWH4JkQWioU3vTAritHDnAA,Education
+tier2,Nate From the Internet,@NFTI,UCJHJBWNtaO2r77YEk-mhBCQ,Entertainment
+tier2,Pask Makes,@PaskMakes,UCNyGbxoEo6CQvaRVEvItxkA,Howto & Style
+tier2,Heat Check,@HeatCheck,UCmwxBk7Af9OnnloGZzp6JnQ,Sports
+tier2,NartOutHere,@nartouthere,UC00c_HMwews3UArujN-Lf6Q,Gaming
+tier2,CaptainSparklez 2,@CaptainSparklez2,UCAJ41d46i6mcNAsvsWRc9hw,Gaming
+tier2,PricklyAlpaca,@PricklyAlpaca,UCxg0ibBnBQ2Z7uz5MpL--pQ,Entertainment
+tier2,Gardiner Bryant,@gardiner_bryant,UCv1Kcz-CuGM6mxzL3B1_Eiw,Science & Technology
+tier2,Zach Star,@zachstar,UCpCSAcbqs-sjEVfk_hMfY9w,Education
+tier2,Techlore,@techlore,UCs6KfncB4OV6Vug4o_bzijg,Science & Technology
+tier2,yvonnie,@yvonnie,UCgDvko7FcHndaS-QoLJw_PA,Gaming
+tier3,theunrealtarik,@theunrealtarik,UCWMV8dD0N3tAM2W6GuNCUCg,Gaming
+tier3,Jon Imperial,@JonImperial,UCeOouRs24EmbFPdgEghtRZQ,Unknown
+tier3,Only Human Germany,@OnlyHumanDE,UCD-AlmDcRkpnawky4ofw1Hw,Entertainment
+tier3,Polyblank,@AgentPolyblank,UC3Wjd7TzfReIIW5EskBLnqA,Entertainment
+tier3,JcDaGoat,@JcDaGoat,UCJ3LmG7_6d0GG6e1Atd4jmg,Comedy
+tier3,PulseEffects,@PulseEffects,UCR_S2-H2eUzjELku_fUMzLg,Gaming
+tier3,The Writer's Block,@TheWritersBlockOfficial,UCpnyVXM0hAd6BAjSrmZ8GfQ,Film & Animation
+tier3,Kaluka,@kalukagamingfellaguy,UC6gAy5IldWZAMCsIQizWXhw,Gaming
+tier3,Deficient Master,@DeficientMaster,UC0xnzXxUoQ5c-sdWuORrkhA,Comedy
+tier3,Rotten Apple,@notrottenapple,UC9AVluvOpI9OlWN98J8R64A,Science & Technology
+tier3,PRINTING PERSPECTIVE,@PrintingPerspective,UCaaSGD6wIhpYZhavYyPwR4g,Science & Technology
+tier3,Nathan Builds Robots,@NathanBuildsRobots,UCaNh1YtSETrKihL8DitpFig,Science & Technology
+tier3,aChair Leg,@aChairLeg,UCRYeRa2iUMd8An1WTPIP2bw,Film & Animation
+tier3,redshift,@redshift1,UCbxeJqHfAQIS2ImvrMlO-Ag,Gaming
+tier3,vCuda,@vCuda,UCZssU6vqDtGHJW_UtC9L_BQ,Science & Technology
+tier3,Idyl,@IdylOnTV,UClLUFVHPZA3jutMbwOrJFJA,Gaming
+tier3,cozmouz,@cozmouz,UCyBpX85hCof66u1rFJYWXIg,Science & Technology
+tier3,FromSergio,@FromSergio,UCIDJH27tBTlA7jjMI5wnibA,Science & Technology
+tier3,sniss,@sniss,UC52TIYLWZJmFka4GRobmOrw,Gaming
+tier3,Lost In Tech,@LostInTech3D,UCl_uGYJe9KW9fJWBMq1A9kw,Science & Technology
+tier3,Gnomonkey,@GnomonkeyRS,UC6lIpKC3lNPxeXryY-wH9JQ,Gaming
+tier3,TinyLittles3D,@TinyLittles3D,UC9f-YCr0Pua8y2x4ZBXiSsA,Entertainment
+tier3,Matt Gray,@MattGrayYES,UClgXF_jwWAwPRu8nT1g90xQ,Entertainment
+tier3,WilsonCS2,@WilsonCS2,UCJF-kivOoP4X8a2PibfAIcA,Gaming
+tier3,John X Woodcat,@JohnXWoodcat,UCGZar0ZrhUgzWf-X-DiiWMg,Entertainment
+tier3,Wa Tzu,@WaTzu,UConFAsK0kh-zEIqefM9W3IQ,Gaming
+tier3,FuzzySlippers,@fuzzyslippersyt,UCvlasIzsKXAZBJDfY_bY4Qg,Gaming
+tier3,bird,@1bird_d,UCfPc5AGnFIIpdB1FE7dz1MA,Gaming
+tier3,louiecs2,@louiecs2,UCC0-NtJNSdfYZ9pImGsVWuw,Gaming
+tier3,Platoon,@platoonval,UCfoF3BjgR_igCnrdpwHYizg,Gaming
+tier3,Daniel Boctor,@DanielBoctor,UCWglcpI-xTAXb_QYecQ2O4g,Science & Technology
+tier3,Pseychie,@Pseychie,UCB_XGgMh_pdtc35LQUdXAFA,Gaming
+tier3,According to Alina,@accordingtoalina,UChJr8gb-lKSt_xgSUX-e98Q,Entertainment
+tier3,semaJ Ch,@semaJCh,UCZ7rw-mCL-_a3cbkEeVLeQw,Gaming
+tier3,Tomaž Zaman,@tomazzaman,UCdm6_F2Izi0PcVh-Vgxoh8g,Science & Technology
+tier3,Lafayette Systems,@LafayetteSystems,UCDllNYyUN4fK1r-Nwffp7og,Unknown
+tier3,The Trinket Mage,@thetrinketmage,UCizpFyPoDNfbqJ1hBHnng-g,Gaming
+tier3,Techmo,@techmo2020,UCSvD1S5kHsr9tvD3gDXkPkQ,Science & Technology
+tier3,FLATLANDER TECH,@FlatLanderTech,UCHYGnQ4Si91aaVXvqE7d2Lg,People & Blogs
+tier3,Awesome,@awesome-coding,UCXzw-OdotBUcNA9yhuYQBwA,People & Blogs
+tier3,Work From Hype,@WorkFromHype,UCcCYTCDxsMl84_btikjY40Q,Science & Technology
+tier3,FaceDev,@FaceDevStuff,UCZ_cuJGBis0vi6U3bWmvDIg,Science & Technology
+tier3,The Display Guy,@thedisplayguy,UCRv3HnP3-DhEcxkal_UbE7w,Science & Technology
+tier3,polymatt,@polymatt,UCTROtIF7bDJc5klVGRzsMQw,Science & Technology
+tier3,SirD two,@SirDDD,UCsfjAhQd1qJ9sTsdmnYH02w,Gaming
+tier3,ThoughtThrill,@ThoughtThrill365,UCLyDrCftvWVuWJza4FOGkUg,People & Blogs
+tier3,Bulbasquirtle,@Bulbasquirtle,UCTJjHysUrZWjvPteikaG_Ug,Gaming
+tier3,TheSmokingTirePodcast,@TheSmokingTirePodcast,UC-4H50_RIqgXol2GlEdhxQQ,Entertainment
+tier3,Lunitar,@lunitarosrs,UCEDmXA8NunGvhsK1PDeTvrg,Gaming
+tier3,Lover Of Tech,@LoverOfTech,UCRmu_vkyAVxVHnugd3aQObg,Science & Technology
+tier3,King The Luck,@KingTheLuck,UC705SZdb9yVBpMupQZ-gF5g,Entertainment
+tier3,Matt Robb,@MattRobb,UCpdZovh0BSPU6ViyFGWqgmA,People & Blogs
+tier3,Valiant,@Valiant_ID,UCDMMhzd0BEesWaCsR8lJOLw,Gaming
+tier3,Trails Pokemon,@trailspokemon,UCBI9QnkisX3fNO_bOso1PHw,Gaming
+tier3,CORESPORTS,@coresportsworld,UC-lWeOft7P0_12EqDTpqlqQ,Sports
+tier3,ARCTO,@arcto2,UCm2ndo_Gl5dGbuLMfiqXJ-A,Gaming
+tier3,James Lambert,@james.lambert,UCSvUWS3uBmlgdOriMZDpRmA,Science & Technology
+tier3,austincs,@austincsgo,UCIs2xtmqxHlIeKGQZt6UEGQ,Gaming
+tier3,The Struggle Climbing Show,@thestruggleclimbingshow,UCLZ7DJCjcQQW1vbJwRthc7Q,Entertainment
+tier3,Clawd CS2,@ClawdCS,UCuJoAwPwpSBA31Dg_LZOQrg,Gaming
+tier3,Spazza17 Clips,@SpazzaClips,UCmeSPlvc1Eo_eN2pgOP7S8Q,Gaming
+tier3,Jegs TV,@JegsTV,UCxyLRj2l5hkcLEvHL5X5yHA,Gaming
+tier3,Doublesal,@doublesal,UCNbjJQMSw987uL9NlgLNy_A,Gaming
+tier3,mz_eth,@mz_eth,UCaWuJFUvB6RvnvzH4yn6v5A,Gaming
+tier3,Droomish,@droomish1,UCeZWSYna3ryLAj7gEDuOjGg,Gaming
+tier3,The Spike Feeders,@TheSpikeFeeders,UCGh7-4mDFssqhu_UpOwRzIA,Gaming
+tier3,hazmat,@hazmat1,UCw6OmR_uLHc0p29OCXHzrIg,Gaming
+tier3,Specter,@spectertech,UCNXREt5kkWgZuR38H9681GA,Science & Technology
+tier3,Things I Care About,@ThingsICareAbout,UCNdLg5u-Ed5w2apVfFsCiDg,Entertainment
+tier3,JanTec Engineering,@JanTecEngineering,UC71Q4vDh1e650fep-VEQJbg,Science & Technology
+tier3,Tellacon,@Tellacon,UCguQOTg35zuRXhIVHxp9jOg,Gaming
+tier3,Oscar Hikes,@OscarHikes,UCGQNEhX3SQw3jkcQoHTipvQ,People & Blogs
+tier3,Mults,@MultsElMesco,UC5YYDtjudfqxGwnJI-32qYQ,Entertainment
+tier3,RetroBytes,@RetroBytesUK,UCBp33nQRejZkmujCMtnPJTQ,Science & Technology
+tier3,Bart's Car Stories,@bartscarstories,UCmXrvGrXjmyZRb4WY-HowMw,Autos & Vehicles
+tier3,Jason Witmer,@JasonWitmerYT,UCklPwmC7rtEiUKZXC-q3C8w,Science & Technology
+tier3,Yummers,@yummers3,UC5fNf77RKeLO0_CqdUF-Vmw,Education
+tier3,Willie Muse,@WillieMuse2,UCjeIlTwBaijE_X9I3O8cnjg,Comedy
+tier3,Once in a Six Side,@OnceinaSixSide,UCcF_kP0RMUjTsUYbuC4oCiQ,Entertainment
+tier3,Waydot,@Waydots,UCKXUjkS_r-N9V1ncwYf4luA,Entertainment
+tier3,conaticus,@conaticus,UCRLHJ-7b4pjDpBBHAUXEvjQ,Science & Technology
+tier3,Vimjoyer,@vimjoyer,UC_zBdZ0_H_jn41FDRG7q4Tw,Science & Technology
+tier3,Graindead,@graindead,UCWa95BkuL1xTsgiG_k0MFsw,Entertainment
+tier3,beaniiebrian,@beaniiebrian,UCisZucxQXhq-TGQxmCcZXtw,Entertainment
+tier3,TechLens,@TechLens,UCZ_y77p5mPiW4BDYcqZTNBg,Science & Technology
+tier3,1Dime,@1Dimee,UCQWoY8CkEGeE4t62djCZk-A,Education
+tier3,Roughest Drafts,@RoughestDrafts,UCLEvjLS7is9uiLUaMlhwsuw,Education
+tier3,MandicReally,@MandicReally,UC6dTi88TnCio5-XWaNLPnBQ,Science & Technology
+tier3,Peter Sripol,@PeterSripol,UC7yF9tV4xWEMZkel7q8La_w,science/engineering builds
+tier3,Xyla Foxlin,@xylafoxlin,UCEn3fRj2e0mpqYsijxnzayg,science/engineering builds
+tier3,Tom Stanton,@TomStantonEngineering,UC67gfx2Fg7K2NSHqoENVgwA,science/engineering builds
+tier3,NightHawkInLight,,UCFtc3XdXgLFwhlDajMGK69w,science/engineering builds
+tier3,Applied Science,@AppliedScience,UCivA7_KLKWo43tFcCkFvydw,science/engineering builds
+tier3,Emily The Engineer,@emilytheengineer,UC_4YBM08hcpJqLl3vvgTqXg,science/engineering builds
+tier3,Acerola,@Acerola_t,UCQG40havu4kNpB4pxUDQhYQ,tech/AI
+tier3,Freya Holmér,@acegikmo,UC7M-Wz4zK8oikt6ATcoTwBA,tech/AI
+tier3,Reducible,@Reducible,UCK8XIGR5kRidIw2fWqwyHRA,tech/AI
+tier3,mCoding,@mCoding,UCaiL2GDNpLYH6Wokkk1VNcg,tech/AI
+tier3,Nicholas Renotte,,UCHXa4OpASJEwrHrLeIzw7Yg,tech/AI
+tier3,LaurieWired,@LaurieWired,UCJXa3_WNNmIpewOtCHf3B0g,tech/AI
+tier3,Mr. Finance,,,business/finance essay
+tier3,Marcus Explains,,,business/finance essay
+tier3,Cost Anatomy,,UCIPa7KqNPr2quLByonC1jVg,business/finance essay
+tier3,toldinstone,@toldinstone,UCqBiWcuTF8IaLH7wBqnihsQ,history
+tier3,SandRhoman History,,UC7pr_dQxm2Ns2KlzRSx5FZA,history
+tier3,Hikma History,,UCsaViv1SDQy2FcRFHrf_Dkw,history
+tier3,Al Muqaddimah,,UCf0O2efB4K66UUaT7QJPVNA,history
+tier3,Genius History,,,history
+tier3,History in Minutes,,,history
+tier3,Jay Foreman,@JayForeman,,geography
+tier3,The Tim Traveller,@TheTimTraveller,UC2LVhJH_9cT2XKp0VAfsKOQ,geography
+tier3,GeoMargin,,UC_8R36PzEsq7uCeeweZTwaQ,geography
+tier3,Ghost Countries,,UCwrbaiN9B3APNGE1jCL4P7w,geography
+tier3,Atlas Pro,,,geography
+tier3,About Here,,UCpA8SRNrqDpq3Ad7lOCfCLg,geography
+tier3,Chinese Cooking Demystified,@ChineseCookingDemystified,UC54SLBnD5k5U3Q6N__UjbAw,food
+tier3,Middle Eats,@MiddleEats,UCWj_rUMGYCP0DjffybE2nbg,food
+tier3,Anti-Chef,@Anti-Chef,UCR8gyS7wt4CmDwJ_JC6KP_g,food
+tier3,Glen And Friends Cooking,@GlenAndFriendsCooking,UCsU15yvILBmnHPeAf4SFVaQ,food
+tier3,Atomic Shrimp,@AtomicShrimp,UCSl5Uxu2LyaoAoMMGp6oTJA,food
+tier3,Jago Hazzard,@JagoHazzard,UCcHuNKYzVMc06FXqsBEAV3A,travel
+tier3,Wingin' It! Paul Lucas,,,travel
+tier3,Travel Beans,@TravelBeans,UC-Rx9HRmDoc5YmtcPOopmrA,travel
+tier3,Harmen Hoek,@HarmenHoek,UCWEDG7x8e5jOG1iAjHhz3ng,travel
+tier3,Kraig Adams,@KraigAdams,UCpnuadQ_w3r6f4Q_NRlqd-w,travel
+tier3,Linus Boman,@LinusBoman,UCSb-xYOELhIqVr2n9s-b_4w,design/architecture
+tier3,Zimri Mayfield,@ZimriMayfield,UCbqd2YmFeHMwxlj4NcN5zPQ,design/architecture
+tier3,How To Architect,,UCbEKfCSIU12cEQVaJcwIhMg,design/architecture
+tier3,Design Theory,,UC_kjXjYwOlMZeLMkAanRn3g,design/architecture
+tier3,Super Bunnyhop,@superbunnyhop,,gaming essays
+tier3,Noah Caldwell-Gervais,@NoahCaldwellGervais,UC5CYeHPLer3lbEhgonvbbAA,gaming essays
+tier3,Raycevick,@Raycevick,UC1JTQBa5QxZCpXrFSkMxmPw,gaming essays
+tier3,Civvie 11,@Civvie11,UC21uZkfXpT8rPY-gPgMiCwA,gaming essays
+tier3,Any Austin,,UCH_7doiCkWeq0v3ycWE5lDw,gaming essays
+tier3,Noodle,,,gaming essays
+tier3,Every Frame a Painting,@everyframeapainting,UCjFqcJQXGZ6T6sxyFB-5i6A,film/media essays
+tier3,Patrick (H) Willems,@patrickhwillems,UCF1fG3gT44nGTPU2sVLoFWg,film/media essays
+tier3,Big Joel,@bigjoel,UCaN8DZdc8EHo5y1LsQWMiig,film/media essays
+tier3,Maggie Mae Fish,@MaggieMaeFish,UChBD4NpITiW2CzIz5GwppDA,film/media essays
+tier3,kaptainkristian,@kaptainkristian,UCuPgdqQKpq4T4zeqmTelnFg,film/media essays
+tier3,Matt Orchard - Crime and Society,@MattOrchardCrimeandSociety,UCYUZ0gWRp_HQCVEz0OovuAg,true crime/documentary
+tier3,Chris Spargo,,UCTzkxNEnbdvbBlgYl_W9daw,true crime/documentary
+tier3,Louped,,UCjtNUBR2ipyQR6ADHflZ2PQ,true crime/documentary
+tier3,AtriumExplores,,UCQytzs0tEWTmZOhN_-iomeg,true crime/documentary
+tier3,SideNote,,,true crime/documentary
+tier3,Up and Atom,@UpandAtom,UCSIvk78tK2TiviLQn4fSHaw,education
+tier3,Parth G,@ParthGChannel,UC9lztld5qPi-6WZ9_QIVR6g,education
+tier3,Domain of Science,@DomainofScience,UCxqAWLTk1CmBvZFPzeZMd9A,education
+tier3,Angela Collier,@acollierastro,UCtscFf8VayggrDYjOwDke_Q,education
+tier3,Primer,@PrimerLearning,,education
+tier3,Ted Nivison,@TedNivison,UCJGgP4txIUr_7JTDvOGVQrA,comedy/commentary
+tier3,Chad Chad,@chadchad,UCpmvp5czsIrQHsbqya4-6Jw,comedy/commentary
+tier3,Swell Entertainment,@SwellEntertainment,UC_HF-dqn4lCs4fEA4GB210g,comedy/commentary
+tier3,Tiffany Ferg,@tiffanyferg,UCY6DpwQetygtye7GM1zVHmw,comedy/commentary
+tier3,Michael Spicer,@MichaelSpicer,,comedy/commentary
+tier3,UrinatingTree,@UrinatingTree,UC8a87KN4-w-ExcGufTeX9KQ,sports storytelling
+tier3,FivePoints Vids,@FivePointsVids,UC0QHFnXN9T81P3igHoLWdPw,sports storytelling
+tier3,Athletic Interest,@AthleticInterest,UCddYvBABZ8J47nJxj-69RRw,sports storytelling
+tier3,OSW Review,@OSWreview,,sports storytelling
+tier3,Aging Wheels,@agingwheels,UC1lIHn3KlcJimyxsVugP4uw,automotive
+tier3,Junkyard Digs,@JunkyardDigs,UCS87-wYrvmexsLkBj0jhrnQ,automotive
+tier3,Sarah -n- Tuned,@sarahntuned,UCHSbIfwVuec_BwUrYAqN_qw,automotive
+tier3,Gears and Gasoline,@gearsandgasoline,UCqE3IQPWUDA9PZGaT6BDAKw,automotive
+tier3,TheTopher,@TheTopher,UCD4NnnbISbr4dvmmzQxC2bA,automotive
+tier3,Tedward,,,automotive
+tier3,Rex Krueger,@RexKrueger,UCj4SLNED1DiNPHComZTCbzw,DIY/maker
+tier3,Bourbon Moth Woodworking,@Bourbonmoth,UCQ_bmgSrYsQS0LboA_tZpEw,DIY/maker
+tier3,Clickspring,@Clickspring,UCworsKCR-Sx6R6-BnIjS2MA,DIY/maker
+tier3,My Mechanics,@mymechanics,UCMrMVIBtqFW6O0-MWq26gqw,DIY/maker
+tier3,Hand Tool Rescue,@HandToolRescue,UCasG9kJWi1eVxM0QkyqKVJQ,DIY/maker
+tier3,Blondihacks,@Blondihacks,UC7Jf7t6BL4e74O53dL6arSw,DIY/maker
+tier3,Venus Theory,@venustheory,UCzsd4-oyHhNbAXfceOQ5HTw,music production
+tier3,HAINBACH,@Hainbach,UCeovElJP0n0i8ADaPsRSd8g,music production
+tier3,Benn Jordan,@BennJordan,UCshObcm-nLhbu8MY50EZ5Ng,music production
+tier3,Reid Stefan,@ReidStefan,UCvX4Mlqw6s-9rM3eziZA42A,music production
+tier3,Simon Servida,@SimonServida,UCWg8ggm44gE6B0wkLwR8hAg,music production
+tier3,Underbelly,@YouSuckatProducing,UCapo4XcpVOlTLkbKIDL0WlA,music production
+tier3,Geoffrey Verity Schofield,@GVS,UCObA5o3mcc1felIMAv6cukw,health/fitness science
+tier3,Natural Hypertrophy,@NaturalHypertrophy,UCG-3rEW4IrDNa7-9iGByc2A,health/fitness science
+tier3,Bald Omni-Man,@BaldOmniMan,UCbYoTv5DbJmzKwxx5dmnu6g,health/fitness science
+tier3,E3 Rehab,@E3Rehab,UCkb9jgRxR2D5bc1fSDofwtA,health/fitness science
+tier3,House of Hypertrophy,@HouseofHypertrophy,UCk2xGMnRZPBGZk55qJaOE9w,health/fitness science

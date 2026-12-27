@@ -10,6 +10,7 @@ from thumbnail_search.pipeline import (
     caption_uncaptioned_thumbnails,
     row_needs_caption,
 )
+from thumbnail_search.channels import empty_registry
 from thumbnail_search.rss import add_new_thumbnails, update_from_rss
 from thumbnail_search.store import fetch_videos, reset_connection, update_captions, write_records
 
@@ -129,6 +130,7 @@ def _patch_add_run(monkeypatch, known, caption_calls, indexed, videos=None):
         return {"captioned_now": 0 if video_ids is None else len(set(video_ids)), "caption_limit": limit}
 
     monkeypatch.setattr("thumbnail_search.rss.resolve_favorites", lambda: {"channel_ids": ["fav"]})
+    monkeypatch.setattr("thumbnail_search.rss.resolve_channels", empty_registry)
     monkeypatch.setattr("thumbnail_search.rss.existing_video_ids", lambda: set(known))
     monkeypatch.setattr("thumbnail_search.rss.load_pending", lambda: [])
     monkeypatch.setattr("thumbnail_search.rss.save_pending", lambda pending: None)
