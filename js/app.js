@@ -45,6 +45,11 @@ const sortSelect = document.getElementById("sort-select");
 const rerankToggle = document.getElementById("rerank-toggle");
 const rerankNote = document.getElementById("rerank-note");
 const rerankLabel = document.querySelector(".rerank");
+const diversifyLabel = document.getElementById("diversify-label");
+const diversifyToggle = document.getElementById("diversify-toggle");
+const similarityLabel = document.getElementById("similarity-label");
+const similarityRange = document.getElementById("similarity-range");
+const similarityValue = document.getElementById("similarity-value");
 const pager = document.getElementById("pager");
 const pageStatus = document.getElementById("page-status");
 const loadMoreBtn = document.getElementById("load-more");
@@ -159,6 +164,10 @@ const state = {
   scrollStopper: [],
   isShort: "",
   rangeFilters: {},
+  diversify: false,
+  minSimilarity: 0,
+  moreLike: [],
+  lessLike: [],
   results: [],
   seen: new Set(),
   searchId: null,
@@ -298,8 +307,16 @@ function syncSortOptions() {
     .map(([value, label]) => `<option value="${value}">${label}</option>`)
     .join("");
   sortSelect.value = state.sort;
-  rerankLabel.hidden = Boolean(state.channelId);
-  rerankNote.hidden = Boolean(state.channelId) || !state.rerank;
+  const similarityMode = Boolean(state.imageSearch || state.similarId);
+  rerankLabel.hidden = Boolean(state.channelId) || similarityMode;
+  rerankNote.hidden = Boolean(state.channelId) || similarityMode || !state.rerank;
+  diversifyLabel.hidden = !similarityMode;
+  similarityLabel.hidden = !similarityMode;
+  diversifyToggle.checked = state.diversify;
+  similarityRange.value = String(Math.round(state.minSimilarity * 100));
+  similarityValue.textContent = state.minSimilarity
+    ? `${Math.round(state.minSimilarity * 100)}%+`
+    : "Any";
 }
 
 function renderFilterPanel() {
@@ -610,7 +627,12 @@ function createCard(result, { savedGroupId = "" } = {}) {
     openThumbMenu(result, thumb);
   });
 
-  if (result.outlier_score != null) {
+  if (result.similarity != null && (state.imageSearch || state.similarId)) {
+    const badge = document.createElement("span");
+    badge.className = "badge similarity-badge";
+    badge.textContent = `${Math.round(result.similarity * 100)}% similar`;
+    thumb.appendChild(badge);
+  } else if (result.outlier_score != null) {
     const badge = document.createElement("span");
     badge.className = "badge";
     badge.textContent = `${result.outlier_score.toFixed(1)}x`;
@@ -661,6 +683,17 @@ function createCard(result, { savedGroupId = "" } = {}) {
   saveBtn.addEventListener("click", () => openSaveDialog(result));
 
   actions.append(saveBtn);
+  if ((state.imageSearch || state.similarId) && !savedGroupId) {
+    for (const [kind, label] of [["more", "More like this"], ["less", "Less like this"]]) {
+      const refineBtn = document.createElement("button");
+      refineBtn.type = "button";
+      refineBtn.textContent = label;
+      const active = (kind === "more" ? state.moreLike : state.lessLike).includes(result.video_id);
+      refineBtn.setAttribute("aria-pressed", active ? "true" : "false");
+      refineBtn.addEventListener("click", () => refineSimilarity(kind, result));
+      actions.append(refineBtn);
+    }
+  }
   if (savedGroupId) {
     const removeBtn = document.createElement("button");
     removeBtn.type = "button";
@@ -677,6 +710,16 @@ function createCard(result, { savedGroupId = "" } = {}) {
   body.append(actions);
   card.append(thumb, body);
   return card;
+}
+
+function refineSimilarity(kind, result) {
+  const addTo = kind === "more" ? state.moreLike : state.lessLike;
+  const removeFrom = kind === "more" ? state.lessLike : state.moreLike;
+  const removeIndex = removeFrom.indexOf(result.video_id);
+  if (removeIndex >= 0) removeFrom.splice(removeIndex, 1);
+  if (!addTo.includes(result.video_id)) addTo.push(result.video_id);
+  logResultFeedback(kind === "more" ? "more_like" : "less_like", result);
+  rerunCurrentSearch();
 }
 
 function appendResults(results) {
@@ -699,6 +742,10 @@ function requestOptions(extra = {}) {
     scroll_stopper: state.scrollStopper,
     is_short: state.isShort || undefined,
     ...state.rangeFilters,
+    diversify: state.diversify,
+    min_similarity: state.minSimilarity || undefined,
+    more_like: state.moreLike,
+    less_like: state.lessLike,
     signal: state.abort.signal,
     ...extra,
   };
@@ -811,13 +858,64 @@ async function makePreview(source) {
   }
 }
 
+async function prepareImageFile(file, url) {
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const aspect = image.naturalWidth / image.naturalHeight;
+    const needsCrop = aspect < 1.6 || aspect > 1.95;
+    if (!needsCrop && image.naturalWidth <= 1280 && file.size <= 2 * 1024 * 1024) {
+      return file;
+    }
+    let sourceWidth = image.naturalWidth;
+    let sourceHeight = image.naturalHeight;
+    let sourceX = 0;
+    let sourceY = 0;
+    if (needsCrop) {
+      if (aspect > 16 / 9) {
+        sourceWidth = Math.round(sourceHeight * (16 / 9));
+        sourceX = Math.round((image.naturalWidth - sourceWidth) / 2);
+      } else {
+        sourceHeight = Math.round(sourceWidth / (16 / 9));
+        sourceY = Math.round((image.naturalHeight - sourceHeight) / 2);
+      }
+    }
+    const scale = Math.min(1, 1280 / sourceWidth);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(sourceWidth * scale);
+    canvas.height = Math.round(sourceHeight * scale);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(
+      image,
+      sourceX,
+      sourceY,
+      sourceWidth,
+      sourceHeight,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    if (!blob) return file;
+    return new File([blob], "thumbnail.jpg", { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
+}
+
 async function handleImageFile(file) {
   if (!file) return;
   setUploadError("");
   const named = namedImageFile(file);
   try {
     const url = await readImageFile(named);
-    file = named;
+    file = await prepareImageFile(named, url);
+    state.moreLike = [];
+    state.lessLike = [];
     if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
     state.imageFile = file;
     state.imageUrl = url;
@@ -891,6 +989,8 @@ async function runSimilar(videoId, title = "") {
   if (!["match", "blend", "outlier"].includes(state.sort)) state.sort = "match";
   syncSortOptions();
   setUploadError("");
+  state.moreLike = [];
+  state.lessLike = [];
   state.similarId = videoId;
   state.similarTitle = title;
   state.query = "";
@@ -1252,6 +1352,17 @@ chips.addEventListener("click", (event) => {
 
 sortSelect.addEventListener("change", () => {
   state.sort = sortSelect.value;
+  rerunCurrentSearch();
+});
+
+diversifyToggle.addEventListener("change", () => {
+  state.diversify = diversifyToggle.checked;
+  rerunCurrentSearch();
+});
+
+similarityRange.addEventListener("change", () => {
+  state.minSimilarity = Number(similarityRange.value) / 100;
+  syncSortOptions();
   rerunCurrentSearch();
 });
 

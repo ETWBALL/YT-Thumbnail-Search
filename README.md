@@ -30,6 +30,8 @@ Sort options are Best match, Best outliers (relevance blended with outlier perfo
 
 Query operators: `"$1M"` exact OCR phrase, `ocr:free`, `title:challenge`, `channel:"Some Channel"`, `caption:split`, `label:money`, `type:story`, `stopper:face`, and `-term` to exclude. An operator-only query such as `type:story stopper:face` browses by filter.
 
+Image and similar-thumbnail search are sorted by strict cosine similarity by default, with a similarity % badge on each result. A Diversify channels toggle restores channel round-robin ordering, a Min similarity slider cuts the tail, and More like this / Less like this buttons refine the query vector toward or away from chosen results. Uploads are normalized before embedding: transparency on white, center-cropped to 16:9 when the aspect is far off, and downscaled to at most 1280px wide.
+
 Clicks, saves, similar, channel, and details actions are logged locally in the browser as a feedback log (Saved view → Export feedback log) for building the relevance golden set. Nothing is sent to the backend.
 
 Upload image, or drop or paste a JPG, PNG, or WebP up to 8 MB, to search by thumbnail.

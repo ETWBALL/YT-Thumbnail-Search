@@ -146,6 +146,7 @@ function normalizeResult(raw) {
     blended_score: Number.isFinite(Number(raw.blended_score))
       ? Number(raw.blended_score)
       : null,
+    similarity: Number.isFinite(Number(raw.similarity)) ? Number(raw.similarity) : null,
     rerank_reason: raw.rerank_reason ? String(raw.rerank_reason) : "",
     curiosity_types: normalizeSlugs(raw.curiosity_types),
     scroll_stoppers: normalizeSlugs(raw.scroll_stoppers),
@@ -240,6 +241,10 @@ function pageParams(options) {
   if (stoppers) params.scroll_stopper = stoppers;
   if (options.is_short === true || options.is_short === "true") params.is_short = "true";
   if (options.is_short === false || options.is_short === "false") params.is_short = "false";
+  if (options.diversify) params.diversify = "true";
+  if (options.min_similarity) params.min_similarity = options.min_similarity;
+  if (options.more_like?.length) params.more_like = options.more_like.join(",");
+  if (options.less_like?.length) params.less_like = options.less_like.join(",");
   for (const key of [
     "min_outlier",
     "max_outlier",
