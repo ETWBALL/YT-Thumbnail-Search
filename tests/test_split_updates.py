@@ -714,8 +714,8 @@ def test_split_workflows_are_manual_share_concurrency_and_keep_the_cap():
     assert "Add and caption" not in add
 
     for text, command in (
-        (caption, "python -m thumbnail_search caption-previous --limit 400"),
-        (uncaptioned, "python -m thumbnail_search caption-uncaptioned --limit 400"),
+        (caption, "python -m thumbnail_search caption-previous --limit 2000 --until-done"),
+        (uncaptioned, "python -m thumbnail_search caption-uncaptioned --limit 2000 --until-done"),
         (add, "python -m thumbnail_search add-thumbnails --limit 5000"),
     ):
         active = "\n".join(_active_lines(text))
