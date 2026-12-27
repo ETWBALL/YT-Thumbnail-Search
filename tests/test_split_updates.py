@@ -370,7 +370,7 @@ def test_caption_previous_does_not_add_thumbnails(monkeypatch):
 
     monkeypatch.setattr(
         "thumbnail_search.pipeline.caption_indexed_thumbnails",
-        lambda limit=None, deadline=None: {
+        lambda limit=None, deadline=None, **_kwargs: {
             "captioned_now": 3,
             "caption_limit": limit,
             "remaining": 2,
@@ -399,7 +399,7 @@ def test_caption_previous_does_not_add_thumbnails(monkeypatch):
 def test_caption_previous_default_limit_is_2000(monkeypatch):
     seen = {}
 
-    def fake_caption(limit=None, deadline=None):
+    def fake_caption(limit=None, deadline=None, **_kwargs):
         seen["limit"] = limit
         return {"captioned_now": 0, "caption_limit": limit, "remaining": 0, "stopped_for_time": False}
 
@@ -573,7 +573,7 @@ def test_caption_uncaptioned_does_not_add_thumbnails(monkeypatch):
     def fail_rss(*_args, **_kwargs):
         raise AssertionError("caption-uncaptioned must not fetch RSS uploads")
 
-    def fake_caption(limit=None, deadline=None, only_unfinished=False):
+    def fake_caption(limit=None, deadline=None, only_unfinished=False, **_kwargs):
         assert only_unfinished is True
         return {"captioned_now": 3, "caption_limit": limit, "remaining": 2, "stopped_for_time": False}
 
@@ -602,7 +602,7 @@ def test_caption_uncaptioned_does_not_add_thumbnails(monkeypatch):
 def test_caption_uncaptioned_default_limit_is_2000(monkeypatch):
     seen = {}
 
-    def fake_caption(limit=None, deadline=None, only_unfinished=False):
+    def fake_caption(limit=None, deadline=None, only_unfinished=False, **_kwargs):
         seen["limit"] = limit
         seen["only_unfinished"] = only_unfinished
         return {"captioned_now": 0, "caption_limit": limit, "remaining": 0, "stopped_for_time": False}

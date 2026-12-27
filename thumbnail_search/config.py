@@ -37,7 +37,7 @@ DOWNLOAD_WORKERS = 16
 EMBED_BATCH_SIZE = 16
 INDEX_BATCH_SIZE = 32
 CAPTION_BATCH_SIZE = int(os.environ.get("THUMBNAIL_CAPTION_BATCH_SIZE", "64"))
-CAPTION_WORKERS = int(os.environ.get("THUMBNAIL_CAPTION_WORKERS", "8"))
+CAPTION_WORKERS = int(os.environ.get("THUMBNAIL_CAPTION_WORKERS", "24"))
 CAPTION_PREVIOUS_LIMIT = int(os.environ.get("THUMBNAIL_CAPTION_LIMIT", "2000"))
 ADD_THUMBNAILS_LIMIT = 5000
 JOB_TIMEOUT_SECONDS = int(os.environ.get("THUMBNAIL_JOB_TIMEOUT_SECONDS", str(6 * 60 * 60)))
@@ -76,6 +76,7 @@ GEMINI_MAX_RETRIES = 2
 GROQ_API_BASE = "https://api.groq.com/openai/v1"
 NVIDIA_API_BASE = "https://integrate.api.nvidia.com/v1"
 OPENROUTER_API_BASE = "https://openrouter.ai/api/v1"
+CEREBRAS_API_BASE = "https://api.cerebras.ai/v1"
 RERANK_API_KEY = (
     os.environ.get("THUMBNAIL_RERANK_API_KEY")
     or os.environ.get("THUMBNAIL_VISION_API_KEY")

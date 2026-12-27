@@ -22,6 +22,7 @@ from thumbnail_search.config import (
     GEMINI_CAPTION_MODEL,
     GEMINI_MAX_RETRIES,
     GEMINI_TIMEOUT_SECONDS,
+    CEREBRAS_API_BASE,
     GROQ_API_BASE,
     NVIDIA_API_BASE,
     OPENROUTER_API_BASE,
@@ -67,12 +68,22 @@ PROVIDER_ENV = {
     "groq": "GROQ_API_KEY",
     "nvidia": "NVIDIA_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
+    "cerebras": "CEREBRAS_API_KEY",
+    "cloudflare": "CLOUDFLARE_API_TOKEN",
 }
 _CHAT_API_BASES = {
     "groq": GROQ_API_BASE,
     "nvidia": NVIDIA_API_BASE,
     "openrouter": OPENROUTER_API_BASE,
+    "cerebras": CEREBRAS_API_BASE,
 }
+
+
+def _chat_api_base(provider: str) -> str:
+    if provider == "cloudflare":
+        account_id = (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip()
+        return f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
+    return _CHAT_API_BASES[provider]
 
 
 @dataclass(frozen=True)
@@ -89,7 +100,9 @@ class CaptionModel:
 # about 50 requests a day without purchased credits, and its free Gemma models
 # run on Google AI Studio, so they are not in this list.
 CAPTION_CHAIN: tuple[CaptionModel, ...] = (
+    CaptionModel("cerebras", "qwen-3.8-27b"),
     CaptionModel("gemini", "gemini-helium"),
+    CaptionModel("cloudflare", "@cf/qwen/qwen3.8-27b"),
     CaptionModel("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
     CaptionModel("gemini", "gemini-4-hydrogen"),
     CaptionModel("nvidia", "z-ai/glm-5.3-flash"),
@@ -162,6 +175,7 @@ _SECRET_PATTERNS = (
     re.compile(r"\bgsk_[A-Za-z0-9]{10,}\b"),
     re.compile(r"\bnvapi-[A-Za-z0-9_\-]{10,}\b"),
     re.compile(r"\bsk-or-v1-[A-Za-z0-9]{10,}\b"),
+    re.compile(r"\bcsk-[A-Za-z0-9]{10,}\b"),
 )
 
 EMPTY_DESCRIPTION = {
@@ -191,16 +205,62 @@ def openrouter_api_key() -> str:
     return (os.environ.get("OPENROUTER_API_KEY") or "").strip()
 
 
+def cerebras_api_key() -> str:
+    return (os.environ.get("CEREBRAS_API_KEY") or "").strip()
+
+
+def cloudflare_api_key() -> str:
+    if not (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or "").strip():
+        return ""
+    return (os.environ.get("CLOUDFLARE_API_TOKEN") or "").strip()
+
+
+def provider_keys(provider: str) -> list[str]:
+    """All API keys for a provider, deduplicated, in configured order.
+
+    Sources, merged: the base env var (e.g. GEMINI_API_KEY), a
+    comma-separated list (GEMINI_API_KEYS), and numbered vars
+    (GEMINI_API_KEY_2 ... GEMINI_API_KEY_10). This lets several
+    accounts' keys rotate so one account's quota is not the ceiling.
+    """
+    env_name = PROVIDER_ENV.get(provider, "")
+    if not env_name:
+        return []
+    values: list[str] = []
+    base_key = {
+        "gemini": gemini_api_key,
+        "groq": groq_api_key,
+        "nvidia": nvidia_api_key,
+        "openrouter": openrouter_api_key,
+        "cerebras": cerebras_api_key,
+        "cloudflare": cloudflare_api_key,
+    }[provider]()
+    values.append(base_key)
+    values.extend((os.environ.get(env_name + "S") or "").split(","))
+    for index in range(2, 11):
+        values.append(os.environ.get(f"{env_name}_{index}") or "")
+    keys: list[str] = []
+    for value in values:
+        key = value.strip()
+        if key and key not in keys:
+            keys.append(key)
+    return keys
+
+
 def _provider_key(provider: str) -> str:
-    if provider == "gemini":
-        return gemini_api_key()
-    if provider == "groq":
-        return groq_api_key()
-    if provider == "nvidia":
-        return nvidia_api_key()
-    if provider == "openrouter":
-        return openrouter_api_key()
-    return ""
+    keys = provider_keys(provider)
+    return keys[0] if keys else ""
+
+
+_KEY_COUNTERS: dict[str, int] = {}
+_KEY_COUNTER_LOCK = threading.Lock()
+
+
+def _next_key_index(provider: str, count: int) -> int:
+    with _KEY_COUNTER_LOCK:
+        index = _KEY_COUNTERS.get(provider, 0)
+        _KEY_COUNTERS[provider] = index + 1
+    return index % count if count else 0
 
 
 def vision_available() -> bool:
@@ -600,10 +660,12 @@ _BREAKER_LOCK = threading.Lock()
 _DEAD_MODELS: set[str] = set()
 _MODEL_FAILURES: dict[str, int] = {}
 _PROVIDER_SEMAPHORES = {
-    "gemini": threading.BoundedSemaphore(4),
-    "nvidia": threading.BoundedSemaphore(4),
-    "groq": threading.BoundedSemaphore(2),
-    "openrouter": threading.BoundedSemaphore(1),
+    "gemini": threading.BoundedSemaphore(10),
+    "nvidia": threading.BoundedSemaphore(10),
+    "groq": threading.BoundedSemaphore(5),
+    "openrouter": threading.BoundedSemaphore(5),
+    "cerebras": threading.BoundedSemaphore(10),
+    "cloudflare": threading.BoundedSemaphore(5),
 }
 
 
@@ -613,13 +675,15 @@ def reset_caption_circuit_breaker() -> None:
         _MODEL_FAILURES.clear()
 
 
-def _model_is_dead(model: CaptionModel) -> bool:
+def _model_is_dead(model: CaptionModel, key_index: int = 0) -> bool:
     with _BREAKER_LOCK:
-        return f"{model.provider}:{model.model_id}" in _DEAD_MODELS
+        return f"{model.provider}:{model.model_id}:{key_index}" in _DEAD_MODELS
 
 
-def _record_model_failure(model: CaptionModel, exc: BaseException) -> None:
-    key = f"{model.provider}:{model.model_id}"
+def _record_model_failure(
+    model: CaptionModel, exc: BaseException, key_index: int = 0
+) -> None:
+    key = f"{model.provider}:{model.model_id}:{key_index}"
     status = getattr(exc, "status_code", None)
     with _BREAKER_LOCK:
         _MODEL_FAILURES[key] = _MODEL_FAILURES.get(key, 0) + 1
@@ -627,9 +691,9 @@ def _record_model_failure(model: CaptionModel, exc: BaseException) -> None:
             _DEAD_MODELS.add(key)
 
 
-def _record_model_success(model: CaptionModel) -> None:
+def _record_model_success(model: CaptionModel, key_index: int = 0) -> None:
     with _BREAKER_LOCK:
-        _MODEL_FAILURES.pop(f"{model.provider}:{model.model_id}", None)
+        _MODEL_FAILURES.pop(f"{model.provider}:{model.model_id}:{key_index}", None)
 
 
 def _request_for(
@@ -660,7 +724,7 @@ def _request_for(
         }
         return url, headers, body
 
-    url = f"{_CHAT_API_BASES[model.provider]}/chat/completions"
+    url = f"{_chat_api_base(model.provider)}/chat/completions"
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
     if model.provider == "openrouter":
         headers["X-Title"] = "YT-Thumbnail-Search"
@@ -720,8 +784,8 @@ def _extract_model_text(model: CaptionModel, payload: dict[str, Any]) -> str:
     return _extract_openai_text(payload)
 
 
-def _post_model(model: CaptionModel, path: Path, tags_only: bool = False) -> str:
-    key = _provider_key(model.provider)
+def _post_model(model: CaptionModel, path: Path, tags_only: bool = False, key: str | None = None) -> str:
+    key = key if key is not None else _provider_key(model.provider)
     if not key:
         raise _caption_request_error(f"{PROVIDER_ENV[model.provider]} is not set")
     url, headers, body = _request_for(model, path, key, tags_only=tags_only)
@@ -779,33 +843,53 @@ def _describe_with_fallbacks(path: Path, video_id: str | None, tags_only: bool =
     tried: list[str] = []
     last_error: BaseException | None = None
     for model in iter_caption_models():
-        if _model_is_dead(model):
-            _log_model(video_id, model, "skipped", "circuit breaker open")
-            continue
-        if not _provider_key(model.provider):
+        keys = provider_keys(model.provider)
+        if not keys:
             env_name = PROVIDER_ENV[model.provider]
             _log_model(video_id, model, "skipped", f"{env_name} is not set")
             continue
-        tried.append(model.model_id)
-        semaphore = _PROVIDER_SEMAPHORES.get(model.provider)
-        try:
-            if semaphore is not None:
-                semaphore.acquire()
+        # Round-robin the starting key so load spreads across accounts;
+        # on a quota failure, rotate to the next key for the same model
+        # before falling through to the next model.
+        start = _next_key_index(model.provider, len(keys))
+        order = [(start + offset) % len(keys) for offset in range(len(keys))]
+        attempted_model = False
+        for key_index in order:
+            if _model_is_dead(model, key_index):
+                continue
+            if not attempted_model:
+                tried.append(model.model_id)
+                attempted_model = True
+            semaphore = _PROVIDER_SEMAPHORES.get(model.provider)
             try:
-                text = _post_model(model, path, tags_only=tags_only)
-            finally:
                 if semaphore is not None:
-                    semaphore.release()
-            parsed = _parse_caption_payload(text, tags_only=tags_only)
-        except Exception as exc:
-            last_error = exc
-            _record_model_failure(model, exc)
-            _log_model(video_id, model, "failed", gemini_failure_reason(exc))
-            continue
-        _record_model_success(model)
-        _log_model(video_id, model, "produced")
-        _set_trace(model.model_id, tried)
-        return parsed
+                    semaphore.acquire()
+                try:
+                    text = _post_model(
+                        model, path, tags_only=tags_only, key=keys[key_index]
+                    )
+                finally:
+                    if semaphore is not None:
+                        semaphore.release()
+                parsed = _parse_caption_payload(text, tags_only=tags_only)
+            except Exception as exc:
+                last_error = exc
+                _record_model_failure(model, exc, key_index)
+                _log_model(
+                    video_id,
+                    model,
+                    "failed",
+                    f"key {key_index + 1}/{len(keys)}: {gemini_failure_reason(exc)}",
+                )
+                if getattr(exc, "status_code", None) == 429:
+                    continue  # quota on this account: try the next key
+                break  # other failures: next model, not next key
+            _record_model_success(model, key_index)
+            _log_model(video_id, model, "produced", f"key {key_index + 1}/{len(keys)}")
+            _set_trace(model.model_id, tried)
+            return parsed
+        if not attempted_model:
+            _log_model(video_id, model, "skipped", "circuit breaker open on all keys")
     _set_trace("", tried)
     if last_error is not None:
         raise last_error

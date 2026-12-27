@@ -46,6 +46,7 @@ SCHEMA = pa.schema(
         pa.field("outlier_score", pa.float32()),
         pa.field("source", pa.string()),
         pa.field("is_short", pa.bool_()),
+        pa.field("caption_attempts", pa.int64()),
         pa.field("embedding", pa.list_(pa.float32(), EMBED_DIM)),
     ]
 )
@@ -277,6 +278,7 @@ def prepare_record(record: dict[str, Any]) -> dict[str, Any]:
     prepared["ocr_text"] = record.get("ocr_text") or ""
     prepared["search_text"] = record.get("search_text") or build_search_text(prepared)
     prepared["is_short"] = normalize_is_short(record.get("is_short"))
+    prepared["caption_attempts"] = int(record.get("caption_attempts") or 0)
     prepared["channel_handle"] = normalize_handle(record.get("channel_handle"))
     return prepared
 
@@ -636,9 +638,20 @@ def update_caption(
     )
 
 
+def ensure_caption_attempts_column(table=None) -> bool:
+    db = connect()
+    table = table or db.open_table(TABLE_NAME)
+    if "caption_attempts" in _column_names(table):
+        return False
+    table.add_columns([pa.field("caption_attempts", pa.int64())])
+    refresh_table()
+    return True
+
+
 def update_captions(updates: list[dict[str, Any]]) -> None:
     if not updates:
         return
+    ensure_caption_attempts_column()
     table = open_table()
     stored = fetch_videos([item["video_id"] for item in updates])
     payload = []
@@ -659,6 +672,9 @@ def update_captions(updates: list[dict[str, Any]]) -> None:
                 "curiosity_types": curiosity,
                 "scroll_stoppers": stoppers,
                 "search_text": build_search_text(row),
+                # Poison-row tracking: count caption-without-tags results.
+                "caption_attempts": int(row.get("caption_attempts") or 0)
+                + (1 if row["caption"] and not curiosity and not stoppers else 0),
             }
         )
     table.merge_insert("video_id").when_matched_update_all().execute(payload)

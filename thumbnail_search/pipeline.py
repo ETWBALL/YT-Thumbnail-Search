@@ -239,10 +239,22 @@ def build_index(
     return summary
 
 
+CAPTION_ATTEMPT_CAP = 3
+
+
 def row_needs_caption(row: dict[str, Any]) -> bool:
-    """True when an indexed row still needs a caption or tags."""
+    """True when an indexed row still needs a caption or tags.
+
+    Poison-row cap: a row with a caption that has failed to produce
+    tags CAPTION_ATTEMPT_CAP times is accepted as caption-only done,
+    so "caption everything" can actually reach zero remaining.
+    """
     already_tagged = bool(row.get("curiosity_types") or row.get("scroll_stoppers"))
-    return not (row.get("caption") and already_tagged)
+    if row.get("caption") and already_tagged:
+        return False
+    if row.get("caption") and int(row.get("caption_attempts") or 0) >= CAPTION_ATTEMPT_CAP:
+        return False
+    return True
 
 
 def _caption_returned_without_tags(described: dict[str, Any]) -> bool:
@@ -273,7 +285,7 @@ def _caption_rows(
     ensure_search_fields()
     table = open_table()
     query = table.search().select(
-        ["video_id", "caption", "curiosity_types", "scroll_stoppers"]
+        ["video_id", "caption", "curiosity_types", "scroll_stoppers", "outlier_score", "caption_attempts"]
     )
     clauses = []
     if only_unfinished:
@@ -288,7 +300,7 @@ def _caption_rows(
             query = query.where(" AND ".join(clauses), prefilter=True)
         except Exception:
             query = table.search().select(
-                ["video_id", "caption", "curiosity_types", "scroll_stoppers"]
+                ["video_id", "caption", "curiosity_types", "scroll_stoppers", "outlier_score", "caption_attempts"]
             )
             clauses = []
     rows = query.limit(limit if limit is not None else table.count_rows()).to_list()
@@ -330,6 +342,7 @@ def caption_indexed_thumbnails(
     video_ids: set[str] | list[str] | None = None,
     deadline: float | None = None,
     only_unfinished: bool = False,
+    shard: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     """Fill captions, labels, curiosity types, and scroll stoppers on indexed rows.
 
@@ -386,7 +399,17 @@ def caption_indexed_thumbnails(
         if not row_needs_caption(row) and not force:
             skipped += 1
             continue
+        if shard is not None:
+            import hashlib
+
+            index, total = shard
+            bucket = int(hashlib.md5(str(row["video_id"]).encode()).hexdigest(), 16) % total
+            if bucket != index:
+                continue
         targets.append(row)
+    # Highest outliers first: the most useful thumbnails get captions
+    # first while a backlog drains.
+    targets.sort(key=lambda row: float(row.get("outlier_score") or 0), reverse=True)
     limit_reached = False
     if limit is not None and len(targets) > limit:
         targets = targets[:limit]
@@ -554,6 +577,8 @@ def _caption_existing_thumbnails(
     action: str,
     action_label: str,
     remaining_label: str,
+    until_done: bool = False,
+    shard: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     """Caption indexed thumbnails without adding new ones.
 
@@ -566,10 +591,25 @@ def _caption_existing_thumbnails(
     from thumbnail_search.store import StorageConfigError, finalize_writes, refresh_table, table_exists
 
     before = stats()
-    caption_kwargs: dict[str, Any] = {"limit": limit, "deadline": job_deadline_epoch()}
+    deadline = job_deadline_epoch()
+    caption_kwargs: dict[str, Any] = {"limit": limit, "deadline": deadline, "shard": shard}
     if only_unfinished:
         caption_kwargs["only_unfinished"] = True
     caption_summary = caption_indexed_thumbnails(**caption_kwargs)
+    passes = 1
+    if until_done:
+        # Keep captioning batches until nothing remains, the job
+        # deadline approaches, or a pass makes no progress (all
+        # providers quota-dead / poison rows only).
+        while (
+            count_unfinished_captions() > 0
+            and not caption_summary.get("stopped_for_time")
+            and int(caption_summary.get("captioned_now") or 0) > 0
+        ):
+            caption_summary = caption_indexed_thumbnails(**caption_kwargs)
+            passes += 1
+            if passes > 100:
+                break
     maintenance = None
     storage_error = None
     try:
@@ -591,6 +631,9 @@ def _caption_existing_thumbnails(
             "remaining": remaining,
             "remaining_kind": remaining_label,
             "run_limit": limit,
+            "until_done": until_done,
+            "passes": passes,
+            "shard": list(shard) if shard else None,
             "only_unfinished": only_unfinished,
             "stopped_for_time": bool(caption_summary.get("stopped_for_time")),
             "thumbnails_before": before.get("thumbnails", 0),
@@ -612,7 +655,7 @@ def _caption_existing_thumbnails(
     return summary
 
 
-def caption_previous_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT) -> dict[str, Any]:
+def caption_previous_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT, until_done: bool = False, shard: tuple[int, int] | None = None) -> dict[str, Any]:
     """Scan every indexed thumbnail and caption rows that still need a caption or tags.
 
     This pass walks fully captioned rows as well as unfinished ones. A row with a
@@ -626,10 +669,12 @@ def caption_previous_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT) -> dict[str
         action="caption-previous",
         action_label="Caption previous thumbnails",
         remaining_label="uncaptioned thumbnails",
+        until_done=until_done,
+        shard=shard,
     )
 
 
-def caption_uncaptioned_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT) -> dict[str, Any]:
+def caption_uncaptioned_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT, until_done: bool = False, shard: tuple[int, int] | None = None) -> dict[str, Any]:
     """Caption only indexed thumbnails that are not fully captioned.
 
     A row is not fully captioned when it has no caption, or when it has a caption
@@ -643,6 +688,8 @@ def caption_uncaptioned_thumbnails(limit: int = CAPTION_PREVIOUS_LIMIT) -> dict[
         action="caption-uncaptioned",
         action_label="Caption uncaptioned thumbnails",
         remaining_label="not-fully-captioned thumbnails",
+        until_done=until_done,
+        shard=shard,
     )
 
 

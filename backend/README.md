@@ -397,3 +397,15 @@ Starting metadata comes from [ScriptSmith/sponsorblock-youtube-metadata-2024](ht
 
 
 Captioning runs `THUMBNAIL_CAPTION_WORKERS` (default 8) thumbnails in parallel, with per-provider concurrency caps (Gemini 4, NVIDIA 4, Groq 2, OpenRouter 1), parallel download prefetch, and write batches of 64. Unfinished rows are selected with a LanceDB-side filter instead of scanning the whole table, and rows that already have a caption but no tags use a cheaper tags-only prompt that preserves the existing caption.
+
+## Caption everything: keys, loop, shards
+
+Multiple API keys per provider rotate round-robin; a 429 rotates to the next key for the same model before falling through the chain, and the circuit breaker is per key+model. Configure any mix of:
+
+- Base: `GEMINI_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, `OPENROUTER_API_KEY`, `CEREBRAS_API_KEY`, `CLOUDFLARE_API_TOKEN` (+ `CLOUDFLARE_ACCOUNT_ID`)
+- Numbered: `<NAME>_2` ... `<NAME>_10` (e.g. `GEMINI_API_KEY_2`)
+- Comma list: `<NAME>S` (e.g. `GEMINI_API_KEYS=key1,key2,key3`)
+
+New providers in the chain: Cerebras `qwen-3.8-27b` (vision, very fast; free trial needs a verified payment method, $5 credit/30 days) and Cloudflare Workers AI `@cf/qwen/qwen3.8-27b` (10,000 free neurons/day/account, no card). Both are skipped automatically when their keys are not set.
+
+`caption-uncaptioned --until-done` keeps captioning batches until nothing remains, the job deadline approaches, or a pass makes no progress. `--shard 0/4` captions only that quarter of the backlog (hash of video_id) for parallel jobs; each shard writes disjoint rows. Targets are ordered by outlier score descending. Rows with a caption that fail to produce tags 3 times (`caption_attempts`) are accepted as caption-only done.

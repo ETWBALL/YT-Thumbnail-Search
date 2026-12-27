@@ -49,7 +49,7 @@ def test_response_without_json_does_not_store_raw_text(monkeypatch, tmp_path):
     monkeypatch.setattr(
         caption,
         "_post_model",
-        lambda model, path, tags_only=False: "The user wants a description and labels for the provided YouTube thumbnail. 1. Analyze the image:",
+        lambda model, path, tags_only=False, key=None: "The user wants a description and labels for the provided YouTube thumbnail. 1. Analyze the image:",
     )
     image = tmp_path / "thumb.jpg"
     image.write_bytes(b"jpeg")
