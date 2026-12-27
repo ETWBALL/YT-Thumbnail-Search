@@ -43,9 +43,18 @@ JOB_TIMEOUT_SECONDS = int(os.environ.get("THUMBNAIL_JOB_TIMEOUT_SECONDS", str(6 
 JOB_SAVE_RESERVE_SECONDS = int(os.environ.get("THUMBNAIL_JOB_SAVE_RESERVE_SECONDS", str(20 * 60)))
 UPLOAD_MAX_BYTES = int(os.environ.get("THUMBNAIL_UPLOAD_MAX_BYTES", str(8 * 1024 * 1024)))
 
-VECTOR_CANDIDATES = 400
-TEXT_CANDIDATES = 400
-SAVED_RESULT_LIMIT = 800
+# Candidate pool sizes are deliberately far smaller than the index: at ~2M
+# rows the cost is dominated by how many rows we pull back from R2 and rank
+# in Python, not by the ANN/FTS lookup itself. 192+192 candidates still
+# gives >5x the 36-row first page from each signal for hybrid merging.
+VECTOR_CANDIDATES = int(os.environ.get("THUMBNAIL_VECTOR_CANDIDATES", "192"))
+TEXT_CANDIDATES = int(os.environ.get("THUMBNAIL_TEXT_CANDIDATES", "192"))
+SAVED_RESULT_LIMIT = int(os.environ.get("THUMBNAIL_SAVED_RESULT_LIMIT", "384"))
+CHANNEL_RESULT_LIMIT = int(os.environ.get("THUMBNAIL_CHANNEL_RESULT_LIMIT", "5000"))
+SEARCH_CACHE_TTL_SECONDS = float(os.environ.get("THUMBNAIL_SEARCH_CACHE_TTL_SECONDS", "60"))
+SEARCH_CACHE_MAX_ENTRIES = int(os.environ.get("THUMBNAIL_SEARCH_CACHE_MAX_ENTRIES", "128"))
+INDEX_READY_TTL_SECONDS = float(os.environ.get("THUMBNAIL_INDEX_READY_TTL_SECONDS", "60"))
+PREWARM = os.environ.get("THUMBNAIL_PREWARM", "1").strip().lower() not in {"0", "false", "no", "off"}
 DEFAULT_PAGE_SIZE = 36
 MAX_PAGE_SIZE = 48
 SEARCH_TTL_SECONDS = int(os.environ.get("THUMBNAIL_SEARCH_TTL_SECONDS", "1800"))
@@ -54,7 +63,7 @@ EXACT_TEXT_BOOST = 0.12
 TOKEN_TEXT_BOOST = 0.05
 CHANNEL_ROUND_ROBIN = True
 
-RERANK_CANDIDATES = 80
+RERANK_CANDIDATES = int(os.environ.get("THUMBNAIL_RERANK_CANDIDATES", "48"))
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 # Gemma stays in the caption chain. The first model and the fallbacks live in caption.py.
@@ -95,8 +104,11 @@ THUMBNAIL_S3_ALLOW_HTTP = os.environ.get("THUMBNAIL_S3_ALLOW_HTTP", "").strip().
 VECTOR_INDEX_MIN_ROWS = int(os.environ.get("THUMBNAIL_VECTOR_INDEX_MIN_ROWS", "1000"))
 LIKE_FALLBACK_MIN_HITS = int(os.environ.get("THUMBNAIL_LIKE_FALLBACK_MIN_HITS", "3"))
 RECALL_SEED = int(os.environ.get("THUMBNAIL_RECALL_SEED", "10"))
-VECTOR_NPROBES = int(os.environ.get("THUMBNAIL_VECTOR_NPROBES", "16"))
-VECTOR_REFINE_FACTOR = int(os.environ.get("THUMBNAIL_VECTOR_REFINE_FACTOR", "2"))
+VECTOR_NPROBES = int(os.environ.get("THUMBNAIL_VECTOR_NPROBES", "32"))
+VECTOR_REFINE_FACTOR = int(os.environ.get("THUMBNAIL_VECTOR_REFINE_FACTOR", "3"))
+# Below this many rows a flat exact scan beats IVF_PQ on both latency and
+# recall; above it (toward the planned ~2M rows) the ANN index takes over.
+VECTOR_EXACT_MAX_ROWS = int(os.environ.get("THUMBNAIL_VECTOR_EXACT_MAX_ROWS", "20000"))
 KEEP_THUMBNAILS = os.environ.get("THUMBNAIL_KEEP_THUMBNAILS", "").strip().lower() in {"1", "true", "yes", "on"}
 READ_CONSISTENCY_SECONDS = float(os.environ.get("THUMBNAIL_READ_CONSISTENCY_SECONDS", "5"))
 VERSION_RETENTION_SECONDS = int(

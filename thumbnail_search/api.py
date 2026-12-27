@@ -1,24 +1,72 @@
 from __future__ import annotations
 
+import logging
+import threading
+import time
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
 
+from thumbnail_search import config
 from thumbnail_search.caption import vision_status
 from thumbnail_search.rerank import rerank_status
 from thumbnail_search.search import search_channel, search_image, search_similar, search_text
 from thumbnail_search.sessions import SearchExpired
 from thumbnail_search.shorts import parse_is_short_flag
-from thumbnail_search.store import StorageConfigError, schema_ready, stats, table_exists
+from thumbnail_search.store import (
+    StorageConfigError,
+    cached_stats,
+    schema_ready,
+    stats,
+    storage_uri,
+    table_exists,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _prewarm() -> None:
+    """Load the model and open the index before the first user search.
+
+    Runs in a background thread so startup stays fast; failures are logged
+    and the first real request retries through the normal path.
+    """
+    try:
+        _require_index(force=True)
+    except Exception as exc:  # noqa: BLE001 - prewarm must not crash startup
+        logger.warning("Index prewarm failed: %s", exc)
+    try:
+        from thumbnail_search.embed import get_embedder
+
+        get_embedder().embed_query("warmup")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Model prewarm failed: %s", exc)
+    try:
+        stats()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Stats prewarm failed: %s", exc)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if config.PREWARM:
+        threading.Thread(target=_prewarm, name="thumbnail-prewarm", daemon=True).start()
+    yield
+
 
 app = FastAPI(
     title="YouTube Thumbnail Search",
     description="Search YouTube thumbnails by visual description or printed text.",
     version="0.2.0",
+    lifespan=lifespan,
 )
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -116,14 +164,41 @@ def _filters_from_body(body: FilterRequest) -> dict[str, Any]:
     )
 
 
-def _require_index() -> None:
+_READY_CACHE: dict[str, Any] = {"checked_at": 0.0, "ready": False, "schema": False, "error": None, "uri": None}
+_READY_LOCK = threading.Lock()
+
+
+def _index_status(force: bool = False) -> dict[str, Any]:
+    """Cached index readiness.
+
+    table_exists() is a remote list_tables call against R2; doing it on
+    every request (including cursor pages) adds a round trip before any
+    real work. Refresh at most once per INDEX_READY_TTL_SECONDS.
+    """
+    now = time.monotonic()
+    with _READY_LOCK:
+        fresh = now - float(_READY_CACHE["checked_at"]) < config.INDEX_READY_TTL_SECONDS
+        if fresh and not force and _READY_CACHE["checked_at"] and _READY_CACHE.get("uri") == storage_uri():
+            return dict(_READY_CACHE)
+    status: dict[str, Any] = {"checked_at": now, "ready": False, "schema": False, "error": None, "uri": storage_uri()}
     try:
-        ready = table_exists()
+        status["ready"] = bool(table_exists())
+        if status["ready"]:
+            status["schema"] = bool(schema_ready())
     except StorageConfigError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    if not ready:
+        status["error"] = str(exc)
+    with _READY_LOCK:
+        _READY_CACHE.update(status)
+    return dict(status)
+
+
+def _require_index(force: bool = False) -> None:
+    status = _index_status(force=force)
+    if status["error"]:
+        raise HTTPException(status_code=503, detail=status["error"])
+    if not status["ready"]:
         raise HTTPException(status_code=503, detail="Index is not built yet")
-    if not schema_ready():
+    if not status["schema"]:
         raise HTTPException(
             status_code=503,
             detail="Index schema is missing search fields. Rebuild or migrate the index with a write command.",
@@ -132,23 +207,19 @@ def _require_index() -> None:
 
 @app.get("/health")
 def health() -> dict:
-    try:
-        ready = table_exists()
-        index = stats() if ready else {"thumbnails": 0, "channels": 0}
-    except StorageConfigError as exc:
-        return {
-            "ok": False,
-            "index": {"thumbnails": 0, "channels": 0},
-            "error": str(exc),
-            "vision": vision_status(),
-            "rerank": rerank_status(),
-        }
-    payload = {
-        "ok": ready,
-        "index": index,
+    # Cheap by design: cached readiness + cached stats only. A full stats
+    # scan over millions of rows must never sit on the health path.
+    status = _index_status()
+    index = cached_stats()
+    payload: dict[str, Any] = {
+        "ok": bool(status["ready"] and status["schema"]),
+        "index": index if index is not None else {"thumbnails": None, "channels": None},
+        "stats_pending": index is None,
         "vision": vision_status(),
         "rerank": rerank_status(),
     }
+    if status["error"]:
+        payload["error"] = status["error"]
     return payload
 
 
@@ -438,15 +509,21 @@ async def post_search_image(
     try:
         data = await image.read(UPLOAD_MAX_BYTES + 1)
         path = save_validated_upload(data)
-        vector = get_embedder().embed_images([path])[0]
-        return search_image(
-            vector,
-            limit=limit,
-            sort=sort,
-            rerank=rerank,
-            exclude=exclude,
-            filters=filters,
-        )
+
+        def _blocking_search():
+            # Embedding + LanceDB search are blocking CPU/IO work; running
+            # them inline in this async handler stalls every other request.
+            vector = get_embedder().embed_images([path])[0]
+            return search_image(
+                vector,
+                limit=limit,
+                sort=sort,
+                rerank=rerank,
+                exclude=exclude,
+                filters=filters,
+            )
+
+        return await run_in_threadpool(_blocking_search)
     except UploadError as exc:
         return _upload_error(exc)
     except ValueError as exc:

@@ -34,7 +34,10 @@ def rerank_status() -> dict[str, Any]:
 
 def _connect() -> sqlite3.Connection:
     ensure_data_dirs()
-    conn = sqlite3.connect(RERANK_CACHE_PATH)
+    conn = sqlite3.connect(RERANK_CACHE_PATH, timeout=10)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=10000")
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS rerank_cache (
@@ -59,6 +62,31 @@ def get_cached_score(query: str, video_id: str) -> float | None:
             (_cache_key(query, video_id),),
         ).fetchone()
     return None if row is None else float(row[0])
+
+
+def get_cached_scores(query: str, video_ids: list[str]) -> dict[str, float]:
+    """Batch cache read: one connection/query instead of one per candidate."""
+    if not video_ids:
+        return {}
+    keys = {_cache_key(query, video_id): video_id for video_id in video_ids}
+    placeholders = ", ".join("?" for _ in keys)
+    with _connect() as conn:
+        rows = conn.execute(
+            f"SELECT cache_key, score FROM rerank_cache WHERE cache_key IN ({placeholders})",
+            list(keys),
+        ).fetchall()
+    return {keys[key]: float(score) for key, score in rows if key in keys}
+
+
+def set_cached_scores(query: str, scores: dict[str, float]) -> None:
+    if not scores:
+        return
+    with _connect() as conn:
+        conn.executemany(
+            "INSERT OR REPLACE INTO rerank_cache (cache_key, score) VALUES (?, ?)",
+            [(_cache_key(query, video_id), float(score)) for video_id, score in scores.items()],
+        )
+        conn.commit()
 
 
 def set_cached_score(query: str, video_id: str, score: float) -> None:
@@ -102,7 +130,7 @@ def _score_batch(query: str, rows: list[dict[str, Any]]) -> dict[str, float]:
         f"{RERANK_API_BASE.rstrip('/')}/chat/completions",
         headers=headers,
         json=payload,
-        timeout=90.0,
+        timeout=20.0,
     )
     response.raise_for_status()
     content = response.json()["choices"][0]["message"]["content"]
@@ -131,7 +159,8 @@ def rerank_results(query: str, rows: list[dict[str, Any]], limit: int = RERANK_C
 
     head = rows[:limit]
     tail = rows[limit:]
-    missing = [row for row in head if get_cached_score(query, row["video_id"]) is None]
+    cached = get_cached_scores(query, [row["video_id"] for row in head])
+    missing = [row for row in head if row["video_id"] not in cached]
     if missing:
         try:
             scored = _score_batch(query, missing)
@@ -143,15 +172,17 @@ def rerank_results(query: str, rows: list[dict[str, Any]], limit: int = RERANK_C
                 "ran": False,
                 "reason": f"Rerank model call failed: {exc}",
             }
-        for row in missing:
-            score = scored.get(row["video_id"])
-            if score is None:
-                continue
-            set_cached_score(query, row["video_id"], score)
+        fresh = {
+            row["video_id"]: scored[row["video_id"]]
+            for row in missing
+            if scored.get(row["video_id"]) is not None
+        }
+        set_cached_scores(query, fresh)
+        cached.update(fresh)
 
     kept: list[dict[str, Any]] = []
     for row in head:
-        score = get_cached_score(query, row["video_id"])
+        score = cached.get(row["video_id"])
         row["rerank_score"] = score
         if score is None or score >= 0.45:
             kept.append(row)
