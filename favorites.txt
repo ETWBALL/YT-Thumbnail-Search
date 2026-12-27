@@ -1,24 +1,28 @@
-# Favorite channels. One channel name, handle, or link per line.
-# Adding a line is enough; the daily update resolves it to a channel ID.
+# Favorite channels. One YouTube handle (@name), channel ID, or channel link per line.
+# A display name is used only when it matches exactly one channel. If several
+# channels share that name, the line is skipped and reported. Do not guess.
+# Handles and channel IDs are not looked up by display name.
+# Adding a line is enough; the update resolves it to a channel ID, then reads
+# https://www.youtube.com/feeds/videos.xml?channel_id=<channel id>.
 # Lines that start with # are comments.
 
-Brycent Off Script
-Field Notes by Brycent
-ermExplains
+@BrycentOffScript
+@FieldNotesByBrycent
+@ermExplains
 GEN
-DevAnna
-Colin and Samir
-Mark Rober
+@itsdevanna
+@ColinandSamir
+@MarkRober
 How Money Works
-JetBrains Academy
+@JetBrainsAcademy
 IShowSpeed
-Aprilynne Alter
-dreadjordan
-Vinh Giang
-heyclicky
+@AprilynneAlter
+@dreadjordan
+@askvinh
+@heyclicky
 Rob Walling
-David Perell
-Tuan Le
+@DavidPerellChannel
+@tuann_lee
 viyaura
 Johnny Harris
 Davie Fogarty

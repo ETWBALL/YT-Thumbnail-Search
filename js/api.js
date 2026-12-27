@@ -124,6 +124,7 @@ function normalizeResult(raw) {
     title: raw.title ? String(raw.title) : "Untitled video",
     channel: raw.channel ? String(raw.channel) : "Unknown channel",
     channel_id: raw.channel_id ? String(raw.channel_id) : "",
+    channel_handle: raw.channel_handle ? String(raw.channel_handle) : "",
     views: Number.isFinite(Number(raw.views)) ? Number(raw.views) : null,
     is_short: raw.is_short === true ? true : raw.is_short === false ? false : null,
     ocr_text: raw.ocr_text ? String(raw.ocr_text) : "",
@@ -167,6 +168,7 @@ function normalizePayload(payload) {
     results: rows.map(normalizeResult).filter(Boolean),
     channel: payload?.channel ? String(payload.channel) : null,
     channel_id: payload?.channel_id ? String(payload.channel_id) : null,
+    channel_handle: payload?.channel_handle ? String(payload.channel_handle) : null,
   };
 }
 

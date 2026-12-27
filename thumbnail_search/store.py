@@ -12,6 +12,7 @@ from thumbnail_search import config
 from thumbnail_search.config import EMBED_DIM, TABLE_NAME, ensure_data_dirs
 from thumbnail_search.filters import filter_clause
 from thumbnail_search.shorts import normalize_is_short
+from thumbnail_search.handles import normalize_handle
 from thumbnail_search.synonyms import expanded_query_string
 
 _DB = None
@@ -27,6 +28,7 @@ SCHEMA = pa.schema(
         pa.field("title", pa.string()),
         pa.field("channel", pa.string()),
         pa.field("channel_id", pa.string()),
+        pa.field("channel_handle", pa.string()),
         pa.field("thumbnail_url", pa.string()),
         pa.field("views", pa.int64()),
         pa.field("upload_date", pa.string()),
@@ -53,6 +55,7 @@ PUBLIC_COLUMNS = [
     "title",
     "channel",
     "channel_id",
+    "channel_handle",
     "thumbnail_url",
     "views",
     "upload_date",
@@ -274,6 +277,7 @@ def prepare_record(record: dict[str, Any]) -> dict[str, Any]:
     prepared["ocr_text"] = record.get("ocr_text") or ""
     prepared["search_text"] = record.get("search_text") or build_search_text(prepared)
     prepared["is_short"] = normalize_is_short(record.get("is_short"))
+    prepared["channel_handle"] = normalize_handle(record.get("channel_handle"))
     return prepared
 
 
@@ -308,6 +312,9 @@ def write_records(records: list[dict[str, Any]], overwrite: bool = False, rebuil
         table = db.open_table(TABLE_NAME)
         if "is_short" not in _column_names(table):
             ensure_is_short_column(table)
+            table = db.open_table(TABLE_NAME)
+        if "channel_handle" not in _column_names(table):
+            ensure_channel_handle_column(table)
             table = db.open_table(TABLE_NAME)
         table.add(payload)
     if rebuild_indexes:
@@ -432,6 +439,21 @@ def ensure_is_short_column(table=None) -> bool:
     return True
 
 
+def ensure_channel_handle_column(table=None) -> bool:
+    """Add a nullable channel_handle column without rewriting existing rows.
+
+    Search, similar, channel, stats, and health must not call this.
+    Returns True when the column was added.
+    """
+    db = connect()
+    table = table or db.open_table(TABLE_NAME)
+    if "channel_handle" in _column_names(table):
+        return False
+    table.add_columns([pa.field("channel_handle", pa.string())])
+    refresh_table()
+    return True
+
+
 def ensure_search_fields(table=None):
     """Add missing search columns by rewriting the table once.
 
@@ -510,6 +532,8 @@ def _normalize_row(row: dict[str, Any]) -> dict[str, Any]:
     item["curiosity_types"] = _as_slug_list(item.get("curiosity_types"))
     item["scroll_stoppers"] = _as_slug_list(item.get("scroll_stoppers"))
     item["is_short"] = normalize_is_short(item.get("is_short")) if "is_short" in item else None
+    if "channel_handle" in item:
+        item["channel_handle"] = normalize_handle(item.get("channel_handle"))
     return item
 
 
@@ -649,6 +673,26 @@ def update_is_short_flags(flags: dict[str, bool | None]) -> None:
         ensure_is_short_column(table)
         table = open_table()
     payload = [{"video_id": video_id, "is_short": normalize_is_short(flag)} for video_id, flag in flags.items()]
+    table.merge_insert("video_id").when_matched_update_all().execute(payload)
+    refresh_table()
+
+
+def update_channel_handles(handles: dict[str, str]) -> None:
+    """Write @handles onto existing rows. Does not delete rows or rebuild indexes."""
+    if not handles:
+        return
+    table = open_table()
+    if "channel_handle" not in _column_names(table):
+        ensure_channel_handle_column(table)
+        table = open_table()
+    payload = []
+    for video_id, handle in handles.items():
+        normalized = normalize_handle(handle)
+        if not video_id or not normalized:
+            continue
+        payload.append({"video_id": video_id, "channel_handle": normalized})
+    if not payload:
+        return
     table.merge_insert("video_id").when_matched_update_all().execute(payload)
     refresh_table()
 

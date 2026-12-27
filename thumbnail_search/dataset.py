@@ -12,10 +12,11 @@ from thumbnail_search.config import (
     SAMPLE_SEED,
 )
 from thumbnail_search.favorites import parse_favorites
+from thumbnail_search.handles import handle_key
 from thumbnail_search.language import (
     annotate_detected_english,
     detect_channel_language,
-    favorite_name_keys,
+    favorite_handle_keys,
     is_english_channel,
     is_english_row,
     is_favorite_channel,
@@ -113,19 +114,29 @@ def filter_english_dataset_videos(
     *,
     favorite_ids: set[str] | None = None,
     favorite_names: set[str] | None = None,
+    favorite_handles: set[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Keep English channels/videos and every favorite-channel upload."""
+    """Keep English channels/videos and every favorite-channel upload.
+
+    Favorites match by channel ID or @handle, not by display name.
+    """
     fav_ids = set(favorite_ids or ())
-    fav_names = set(favorite_names or ()) | favorite_name_keys(parse_favorites())
+    fav_handles = set(favorite_handles or ()) | favorite_handle_keys(parse_favorites())
+    for value in favorite_names or ():
+        key = handle_key(value)
+        if key:
+            fav_handles.add(key)
     grouped = group_by_channel(videos)
     kept: list[dict[str, Any]] = []
     for channel_id, rows in grouped.items():
         channel_name = next((row.get("channel") for row in rows if row.get("channel")), "")
+        channel_handle = next((row.get("channel_handle") for row in rows if row.get("channel_handle")), None)
         if is_favorite_channel(
             channel_id=channel_id,
             channel_name=channel_name,
+            channel_handle=channel_handle,
             favorite_ids=fav_ids,
-            favorite_names=fav_names,
+            favorite_handles=fav_handles,
         ):
             kept.extend(annotate_detected_english(row) for row in rows)
             continue
@@ -147,6 +158,7 @@ def sample_whole_channels(
     *,
     favorite_ids: set[str] | None = None,
     favorite_names: set[str] | None = None,
+    favorite_handles: set[str] | None = None,
     english_only: bool = True,
 ) -> list[dict[str, Any]]:
     """Sample entire channels until the thumbnail target is reached.
@@ -161,6 +173,7 @@ def sample_whole_channels(
             videos,
             favorite_ids=favorite_ids,
             favorite_names=favorite_names,
+            favorite_handles=favorite_handles,
         )
         if english_only
         else videos

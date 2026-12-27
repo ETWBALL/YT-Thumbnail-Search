@@ -144,6 +144,7 @@ export function snapshotResult(result) {
     title: result.title || "Untitled video",
     channel: result.channel || "Unknown channel",
     channel_id: result.channel_id || "",
+    channel_handle: result.channel_handle || "",
     views: result.views ?? null,
     ocr_text: result.ocr_text || "",
     outlier_score: result.outlier_score ?? null,
