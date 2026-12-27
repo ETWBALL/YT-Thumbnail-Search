@@ -77,4 +77,4 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           THUMBNAIL_LANCEDB_URI: ${{ secrets.THUMBNAIL_LANCEDB_URI }}
-        run: python -m thumbnail_search add-thumbnails --limit 500
+        run: python -m thumbnail_search add-thumbnails --limit 5000
