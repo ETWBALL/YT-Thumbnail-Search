@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import sqlite3
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,8 +53,9 @@ class CaptionParseError(RuntimeError):
 class CaptionRequestError(RuntimeError):
     """A Gemini caption request failed. `reason` is safe to log."""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, status_code: int | None = None):
         self.reason = redact_secrets(reason)
+        self.status_code = status_code
         super().__init__(self.reason)
 
 
@@ -462,6 +464,19 @@ CAPTION_DETAIL_LINES = (
 )
 
 
+def _tags_only_prompt() -> str:
+    return (
+        "Classify this YouTube thumbnail. Reply with JSON only: "
+        '{"labels":[],"curiosity_types":[],"scroll_stoppers":[]}\n'
+        "Choose zero or more labels from this fixed list only: "
+        + ", ".join(FIXED_LABELS)
+        + ".\nChoose zero or more curiosity_types using these slugs only:\n"
+        + curiosity_prompt_lines()
+        + "\nChoose zero or more scroll_stoppers using these slugs only:\n"
+        + scroll_stopper_prompt_lines()
+    )
+
+
 def _prompt() -> str:
     details = "\n".join(f"- {line}" for line in CAPTION_DETAIL_LINES)
     return (
@@ -511,7 +526,11 @@ def extract_caption_json(content: str) -> dict[str, Any] | None:
     decoder = json.JSONDecoder()
     try:
         parsed = json.loads(text)
-        if isinstance(parsed, dict) and str(parsed.get("caption") or "").strip():
+        if isinstance(parsed, dict) and (
+            str(parsed.get("caption") or "").strip()
+            or "curiosity_types" in parsed
+            or "scroll_stoppers" in parsed
+        ):
             return parsed
     except json.JSONDecodeError:
         pass
@@ -522,17 +541,23 @@ def extract_caption_json(content: str) -> dict[str, Any] | None:
             parsed, _ = decoder.raw_decode(text[index:])
         except json.JSONDecodeError:
             continue
-        if isinstance(parsed, dict) and str(parsed.get("caption") or "").strip():
+        if isinstance(parsed, dict) and (
+            str(parsed.get("caption") or "").strip()
+            or "curiosity_types" in parsed
+            or "scroll_stoppers" in parsed
+        ):
             return parsed
     return None
 
 
-def _parse_caption_payload(content: str) -> dict[str, Any]:
+def _parse_caption_payload(content: str, tags_only: bool = False) -> dict[str, Any]:
     parsed = extract_caption_json(content)
     if parsed is None:
         raise CaptionParseError("Model response did not contain a JSON object with a caption")
     caption = str(parsed.get("caption") or "").strip()
-    if not caption or is_reasoning_caption(caption):
+    if tags_only:
+        caption = ""
+    elif not caption or is_reasoning_caption(caption):
         raise CaptionParseError("Model response caption was empty or reasoning text")
     raw_labels = parsed.get("labels") or []
     allowed = {label.lower(): label for label in FIXED_LABELS}
@@ -564,14 +589,54 @@ def _extract_text(payload: dict[str, Any]) -> str:
     return "\n".join(texts).strip()
 
 
-def _caption_request_error(reason: str) -> CaptionRequestError:
-    return CaptionRequestError(redact_secrets(reason))
+def _caption_request_error(reason: str, status_code: int | None = None) -> CaptionRequestError:
+    return CaptionRequestError(redact_secrets(reason), status_code=status_code)
+
+
+# Circuit breaker: a model that is quota-dead or repeatedly failing is
+# skipped for the rest of the process instead of being retried (with
+# retries and timeouts) for every thumbnail.
+_BREAKER_LOCK = threading.Lock()
+_DEAD_MODELS: set[str] = set()
+_MODEL_FAILURES: dict[str, int] = {}
+_PROVIDER_SEMAPHORES = {
+    "gemini": threading.BoundedSemaphore(4),
+    "nvidia": threading.BoundedSemaphore(4),
+    "groq": threading.BoundedSemaphore(2),
+    "openrouter": threading.BoundedSemaphore(1),
+}
+
+
+def reset_caption_circuit_breaker() -> None:
+    with _BREAKER_LOCK:
+        _DEAD_MODELS.clear()
+        _MODEL_FAILURES.clear()
+
+
+def _model_is_dead(model: CaptionModel) -> bool:
+    with _BREAKER_LOCK:
+        return f"{model.provider}:{model.model_id}" in _DEAD_MODELS
+
+
+def _record_model_failure(model: CaptionModel, exc: BaseException) -> None:
+    key = f"{model.provider}:{model.model_id}"
+    status = getattr(exc, "status_code", None)
+    with _BREAKER_LOCK:
+        _MODEL_FAILURES[key] = _MODEL_FAILURES.get(key, 0) + 1
+        if status == 429 or _MODEL_FAILURES[key] >= 3:
+            _DEAD_MODELS.add(key)
+
+
+def _record_model_success(model: CaptionModel) -> None:
+    with _BREAKER_LOCK:
+        _MODEL_FAILURES.pop(f"{model.provider}:{model.model_id}", None)
 
 
 def _request_for(
     model: CaptionModel,
     path: Path,
     key: str | None = None,
+    tags_only: bool = False,
 ) -> tuple[str, dict[str, str], dict[str, Any]]:
     api_key = _provider_key(model.provider) if key is None else key
     image_b64 = _encode_image(path)
@@ -583,7 +648,7 @@ def _request_for(
                 {
                     "role": "user",
                     "parts": [
-                        {"text": _prompt()},
+                        {"text": _tags_only_prompt() if tags_only else _prompt()},
                         {"inline_data": {"mime_type": "image/jpeg", "data": image_b64}},
                     ],
                 }
@@ -602,12 +667,12 @@ def _request_for(
     body = {
         "model": model.model_id,
         "temperature": 0,
-        "max_tokens": 4096,
+        "max_tokens": 512 if tags_only else 4096,
         "messages": [
             {
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": _prompt()},
+                    {"type": "text", "text": _tags_only_prompt() if tags_only else _prompt()},
                     {
                         "type": "image_url",
                         "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"},
@@ -655,11 +720,11 @@ def _extract_model_text(model: CaptionModel, payload: dict[str, Any]) -> str:
     return _extract_openai_text(payload)
 
 
-def _post_model(model: CaptionModel, path: Path) -> str:
+def _post_model(model: CaptionModel, path: Path, tags_only: bool = False) -> str:
     key = _provider_key(model.provider)
     if not key:
         raise _caption_request_error(f"{PROVIDER_ENV[model.provider]} is not set")
-    url, headers, body = _request_for(model, path, key)
+    url, headers, body = _request_for(model, path, key, tags_only=tags_only)
     attempts = max(1, int(GEMINI_MAX_RETRIES))
     last_error: CaptionRequestError | None = None
     for attempt in range(attempts):
@@ -679,12 +744,12 @@ def _post_model(model: CaptionModel, path: Path) -> str:
                 time.sleep(min(32, 2**attempt))
             continue
         if response.status_code in TRANSIENT_STATUS:
-            last_error = _caption_request_error(f"HTTP {response.status_code}")
+            last_error = _caption_request_error(f"HTTP {response.status_code}", status_code=response.status_code)
             if attempt + 1 < attempts:
                 time.sleep(min(32, 2**attempt))
             continue
         if response.status_code >= 400:
-            raise _caption_request_error(f"HTTP {response.status_code}")
+            raise _caption_request_error(f"HTTP {response.status_code}", status_code=response.status_code)
         try:
             payload = response.json()
         except ValueError as exc:
@@ -710,22 +775,34 @@ def _cached_caption_is_finished(cached: dict[str, Any]) -> bool:
     return bool(cached.get("curiosity_types") or cached.get("scroll_stoppers"))
 
 
-def _describe_with_fallbacks(path: Path, video_id: str | None) -> dict[str, Any]:
+def _describe_with_fallbacks(path: Path, video_id: str | None, tags_only: bool = False) -> dict[str, Any]:
     tried: list[str] = []
     last_error: BaseException | None = None
     for model in iter_caption_models():
+        if _model_is_dead(model):
+            _log_model(video_id, model, "skipped", "circuit breaker open")
+            continue
         if not _provider_key(model.provider):
             env_name = PROVIDER_ENV[model.provider]
             _log_model(video_id, model, "skipped", f"{env_name} is not set")
             continue
         tried.append(model.model_id)
+        semaphore = _PROVIDER_SEMAPHORES.get(model.provider)
         try:
-            text = _post_model(model, path)
-            parsed = _parse_caption_payload(text)
+            if semaphore is not None:
+                semaphore.acquire()
+            try:
+                text = _post_model(model, path, tags_only=tags_only)
+            finally:
+                if semaphore is not None:
+                    semaphore.release()
+            parsed = _parse_caption_payload(text, tags_only=tags_only)
         except Exception as exc:
             last_error = exc
+            _record_model_failure(model, exc)
             _log_model(video_id, model, "failed", gemini_failure_reason(exc))
             continue
+        _record_model_success(model)
         _log_model(video_id, model, "produced")
         _set_trace(model.model_id, tried)
         return parsed
@@ -735,7 +812,7 @@ def _describe_with_fallbacks(path: Path, video_id: str | None) -> dict[str, Any]
     raise _caption_request_error(UNAVAILABLE_REASON)
 
 
-def describe_thumbnail(path: Path, video_id: str | None = None, force: bool = False) -> dict[str, Any]:
+def describe_thumbnail(path: Path, video_id: str | None = None, force: bool = False, tags_only: bool = False) -> dict[str, Any]:
     """Return caption, labels, curiosity types, and scroll stoppers.
 
     A cached caption is reused only when it already has a caption and at least
@@ -756,7 +833,7 @@ def describe_thumbnail(path: Path, video_id: str | None = None, force: bool = Fa
         _set_trace("", [])
         return dict(EMPTY_DESCRIPTION)
 
-    description = _describe_with_fallbacks(path, video_id)
+    description = _describe_with_fallbacks(path, video_id, tags_only=tags_only)
     if video_id:
         set_cached_caption(video_id, description)
     return description

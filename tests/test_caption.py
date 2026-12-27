@@ -29,7 +29,7 @@ def test_caption_cache_avoids_second_request(monkeypatch, tmp_path):
     monkeypatch.setattr(caption, "gemini_api_key", lambda: "test-key")
     calls = {"count": 0}
 
-    def fake_post(model, path: Path) -> str:
+    def fake_post(model, path: Path, tags_only: bool = False) -> str:
         calls["count"] += 1
         return (
             '{"caption":"A shocked face beside a chart.","labels":["shocked face","chart","not-a-label"],'
