@@ -1,0 +1,15 @@
+{
+  "notes": "General relevance golden set. Add judged video IDs under relevant/irrelevant as you use search; the UI feedback export is a good source. Queries without judgments are skipped by eval-relevance.",
+  "queries": [
+    {"query": "shocked face pointing at something", "relevant": [], "irrelevant": []},
+    {"query": "before and after split", "relevant": [], "irrelevant": []},
+    {"query": "person holding money", "relevant": [], "irrelevant": []},
+    {"query": "chart going up", "relevant": [], "irrelevant": []},
+    {"query": "split screen comparison versus", "relevant": [], "irrelevant": []},
+    {"query": "text overlay big number", "relevant": [], "irrelevant": []},
+    {"query": "familiar app interface on screen", "relevant": [], "irrelevant": []},
+    {"query": "dangerous stunt mid action", "relevant": [], "irrelevant": []},
+    {"query": "finished result transformation", "relevant": [], "irrelevant": []},
+    {"query": "type:story stopper:face", "relevant": [], "irrelevant": []}
+  ]
+}

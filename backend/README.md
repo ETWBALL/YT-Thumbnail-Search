@@ -266,6 +266,10 @@ Text search uses the full-text index first. The LIKE substring fallback runs onl
 
 Search, similar, stats, and health requests do not rewrite the table. Schema rewrites stay on write commands. Compaction and old-version cleanup run only from the daily update. `THUMBNAIL_VERSION_RETENTION_SECONDS` keeps old versions longer than a saved search can still be reading them; the default is twice `THUMBNAIL_SEARCH_TTL_SECONDS`, and at least 3600 seconds.
 
+Sorts: `match` (relevance), `blend` (0.7 normalized relevance + 0.3 log-scaled outlier performance, returned as `blended_score`), and `outlier` (performance only). Query operators (`"$1M"` exact OCR, `ocr:`, `title:`, `channel:`, `caption:`, `label:`, `type:`, `stopper:`, `-term`) are parsed generally for any topic; operator-only queries browse by filter.
+
+Relevance measurement: `python -m thumbnail_search eval-relevance` scores judged queries in `evals/relevance.json` (precision/recall/nDCG/MRR at k). Add judged video IDs from the UI feedback-log export as the golden set grows; unjudged queries are skipped.
+
 Search responses include `query_ms` and per-stage `timings_ms` (embed, vector search, parallel text-search wall time, image-score fill, rerank, cache hits). LanceDB does not expose an R2 request count, so `storage_requests` is `null`.
 
 Search-path tuning, all overridable by environment: `THUMBNAIL_VECTOR_CANDIDATES` / `THUMBNAIL_TEXT_CANDIDATES` (default 192 each), `THUMBNAIL_SAVED_RESULT_LIMIT` (default 384), `THUMBNAIL_SEARCH_CACHE_TTL_SECONDS` (default 60, repeat searches are served from an in-memory cache keyed by table version), `THUMBNAIL_INDEX_READY_TTL_SECONDS` (default 60, index readiness is not re-checked against R2 on every request), and `THUMBNAIL_PREWARM` (default on; loads the SigLIP model and opens the index in a background thread at startup so the first search does not pay cold start). `/health` only reads cached readiness/stats and never scans the table.

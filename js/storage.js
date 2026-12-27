@@ -6,6 +6,8 @@
 const RECENT_KEY = "thumbnailSearch.recentSearches";
 const SAVED_KEY = "thumbnailSearch.savedGroups";
 const DETAILS_KEY = "thumbnailSearch.showTechnicalDetails";
+const FEEDBACK_KEY = "thumbnailSearch.feedbackLog";
+const FEEDBACK_LIMIT = 1000;
 const RECENT_LIMIT = 20;
 
 function readJson(key, fallback) {
@@ -169,4 +171,31 @@ export function saveShowTechnicalDetails(enabled) {
   } catch {
     // Ignore storage failures.
   }
+}
+
+export function loadFeedbackLog() {
+  const rows = readJson(FEEDBACK_KEY, []);
+  return Array.isArray(rows) ? rows.slice(0, FEEDBACK_LIMIT) : [];
+}
+
+export function logFeedback(entry) {
+  if (!entry?.video_id || !entry?.action) return loadFeedbackLog();
+  const rows = [
+    {
+      action: String(entry.action),
+      video_id: String(entry.video_id),
+      query: String(entry.query || ""),
+      sort: String(entry.sort || ""),
+      position: Number.isFinite(Number(entry.position)) ? Number(entry.position) : null,
+      createdAt: Date.now(),
+    },
+    ...loadFeedbackLog(),
+  ].slice(0, FEEDBACK_LIMIT);
+  writeJson(FEEDBACK_KEY, rows);
+  return rows;
+}
+
+export function clearFeedbackLog() {
+  writeJson(FEEDBACK_KEY, []);
+  return [];
 }

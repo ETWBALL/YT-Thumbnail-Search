@@ -20,11 +20,17 @@ from thumbnail_search.config import (
 )
 from thumbnail_search.embed import get_embedder
 from thumbnail_search.filters import apply_channel_sort, apply_filters, apply_sort
+from thumbnail_search.query_parse import (
+    apply_query_constraints,
+    merge_parsed_filters,
+    parse_query,
+)
 from thumbnail_search.ranking import dedupe_videos, diversify_channels, merge_hybrid_results
 from thumbnail_search.rerank import rerank_results
 from thumbnail_search.sessions import SearchExpired, decode_cursor, encode_cursor, load_search, save_search
 from thumbnail_search.shorts import normalize_is_short
 from thumbnail_search.store import (
+    browse_search,
     fetch_channel_videos,
     fetch_embeddings,
     fetch_video,
@@ -55,6 +61,7 @@ RESULT_FIELDS = [
     "scroll_stoppers",
     "rerank_score",
     "rerank_reason",
+    "blended_score",
     "image_score",
     "text_score",
     "match_source",
@@ -240,6 +247,7 @@ def _save_ranked_session(
             "match_reasons": row.get("match_reasons") or [],
             "matched_terms": row.get("matched_terms") or [],
             "rerank_score": row.get("rerank_score"),
+            "blended_score": row.get("blended_score"),
             "exact_text_match": row.get("exact_text_match"),
         }
     payload = {
@@ -322,28 +330,51 @@ def rank_text_query(
     timings: dict[str, float] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     timings = timings if timings is not None else {}
+    parsed = parse_query(query)
+    filters = merge_parsed_filters(filters, parsed)
+    search_text_value = parsed.search_text
+    if not search_text_value:
+        # Operator-only query such as type:story stopper:face.
+        rows = browse_search(SAVED_RESULT_LIMIT, filters=filters)
+        for row in rows:
+            row.setdefault("score", 0.0)
+            row.setdefault("image_score", 0.0)
+            row.setdefault("text_score", 0.0)
+            row.setdefault("match", "visual")
+            row.setdefault("match_source", "filter")
+            row.setdefault("match_reasons", [])
+            row.setdefault("matched_terms", [])
+            row.setdefault("rerank_score", None)
+            row.setdefault("exact_text_match", False)
+        ranked = apply_query_constraints(apply_filters(rows, filters), parsed)
+        ranked = apply_sort(ranked, sort or "blend")
+        ranked = diversify_channels(dedupe_videos(ranked))
+        return ranked[:SAVED_RESULT_LIMIT], None
     started = time.perf_counter()
+    # Exact/field/exclude constraints are applied after candidate
+    # retrieval, so pull a deeper pool when they are present.
+    candidate_scale = 3 if parsed.has_constraints else 1
     # Text search does not need the embedding, so it runs while SigLIP
     # embeds the query instead of after it.
     with ThreadPoolExecutor(max_workers=2) as pool:
-        text_future = pool.submit(text_search, query, TEXT_CANDIDATES, filters)
+        text_future = pool.submit(text_search, search_text_value, TEXT_CANDIDATES * candidate_scale, filters)
         embed_started = time.perf_counter()
-        query_vector = _embed_query_cached(query)
+        query_vector = _embed_query_cached(search_text_value)
         timings["embed"] = round((time.perf_counter() - embed_started) * 1000, 3)
         vector_started = time.perf_counter()
-        image_hits = vector_search(query_vector, VECTOR_CANDIDATES, filters=filters)
+        image_hits = vector_search(query_vector, VECTOR_CANDIDATES * candidate_scale, filters=filters)
         timings["vector_search"] = round((time.perf_counter() - vector_started) * 1000, 3)
         text_hits = text_future.result()
     timings["text_search_parallel_wall"] = round((time.perf_counter() - started) * 1000, 3)
     fill_started = time.perf_counter()
     _fill_image_scores(query_vector, image_hits, text_hits)
     timings["fill_image_scores"] = round((time.perf_counter() - fill_started) * 1000, 3)
-    ranked = merge_hybrid_results(query, image_hits, text_hits, SAVED_RESULT_LIMIT)
-    ranked = apply_filters(ranked, filters)
+    ranked = merge_hybrid_results(search_text_value, image_hits, text_hits, SAVED_RESULT_LIMIT)
+    ranked = apply_query_constraints(apply_filters(ranked, filters), parsed)
     rerank_status = None
     if rerank:
         rerank_started = time.perf_counter()
-        ranked, rerank_status = rerank_results(query, ranked)
+        ranked, rerank_status = rerank_results(search_text_value, ranked)
         timings["rerank"] = round((time.perf_counter() - rerank_started) * 1000, 3)
     # A rerank that actually ran already ordered the head; re-sorting by
     # the pre-rerank score would undo it.

@@ -5,12 +5,12 @@
  *
  * Expected contract
  * -----------------
- * GET {apiBase}/api/search?q=<query>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>&curiosity_type=<slugs>&scroll_stopper=<slugs>&is_short=true|false
- * GET {apiBase}/api/similar?video_id=<id>&limit=36&sort=match|outlier&rerank=true|false&cursor=<opaque>&curiosity_type=<slugs>&scroll_stopper=<slugs>&is_short=true|false
+ * GET {apiBase}/api/search?q=<query>&limit=36&sort=match|blend|outlier&rerank=true|false&cursor=<opaque>&curiosity_type=<slugs>&scroll_stopper=<slugs>&is_short=true|false
+ * GET {apiBase}/api/similar?video_id=<id>&limit=36&sort=match|blend|outlier&rerank=true|false&cursor=<opaque>&curiosity_type=<slugs>&scroll_stopper=<slugs>&is_short=true|false
  * GET {apiBase}/api/channel?channel_id=<id>&limit=36&sort=newest|views|outlier&cursor=<opaque>&is_short=true|false
  *
  * Image search:
- * POST {apiBase}/api/search-image?limit=36&sort=match|outlier&rerank=true|false&curiosity_type=<slugs>&scroll_stopper=<slugs>
+ * POST {apiBase}/api/search-image?limit=36&sort=match|blend|outlier&rerank=true|false&curiosity_type=<slugs>&scroll_stopper=<slugs>
  * multipart/form-data with the file in field `image`.
  * Response shape matches /api/search: { search_id, next_cursor, results }.
  * Later pages: GET {apiBase}/api/search?cursor=<next_cursor>&limit=36
@@ -143,6 +143,9 @@ function normalizeResult(raw) {
     rerank_score: Number.isFinite(Number(raw.rerank_score))
       ? Number(raw.rerank_score)
       : null,
+    blended_score: Number.isFinite(Number(raw.blended_score))
+      ? Number(raw.blended_score)
+      : null,
     rerank_reason: raw.rerank_reason ? String(raw.rerank_reason) : "",
     curiosity_types: normalizeSlugs(raw.curiosity_types),
     scroll_stoppers: normalizeSlugs(raw.scroll_stoppers),
@@ -237,6 +240,23 @@ function pageParams(options) {
   if (stoppers) params.scroll_stopper = stoppers;
   if (options.is_short === true || options.is_short === "true") params.is_short = "true";
   if (options.is_short === false || options.is_short === "false") params.is_short = "false";
+  for (const key of [
+    "min_outlier",
+    "max_outlier",
+    "min_views",
+    "max_views",
+    "min_subscribers",
+    "max_subscribers",
+    "published_after",
+    "published_before",
+    "min_duration",
+    "max_duration",
+    "language",
+  ]) {
+    if (options[key] !== undefined && options[key] !== null && options[key] !== "") {
+      params[key] = options[key];
+    }
+  }
   return params;
 }
 

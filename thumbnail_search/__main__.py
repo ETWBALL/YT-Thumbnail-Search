@@ -42,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     search_parser = sub.add_parser("search", help="Run a text query from the CLI")
     search_parser.add_argument("query")
     search_parser.add_argument("--limit", type=int, default=8)
+    search_parser.add_argument("--sort", default=None, help="match, blend, or outlier")
 
     similar_parser = sub.add_parser("similar", help="Find similar thumbnails for a video id")
     similar_parser.add_argument("video_id")
@@ -128,6 +129,12 @@ def main(argv: list[str] | None = None) -> int:
     recall_parser.add_argument("--sample-size", type=int, default=20)
     recall_parser.add_argument("--k", type=int, default=10)
 
+    eval_parser = sub.add_parser(
+        "eval-relevance", help="Score search against the judged relevance golden set"
+    )
+    eval_parser.add_argument("--file", default=None, help="Golden set JSON (default evals/relevance.json)")
+    eval_parser.add_argument("--k", type=int, default=36)
+
     args = parser.parse_args(argv)
 
     from thumbnail_search.store import StorageConfigError, validate_storage_config
@@ -158,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "search":
         from thumbnail_search.search import search_text
 
-        print(json.dumps(search_text(args.query, limit=args.limit), indent=2))
+        print(json.dumps(search_text(args.query, limit=args.limit, sort=args.sort), indent=2))
         return 0
 
     if args.command == "similar":
@@ -287,6 +294,14 @@ def main(argv: list[str] | None = None) -> int:
         from thumbnail_search.store import stats
 
         print(json.dumps(stats(), indent=2))
+        return 0
+
+    if args.command == "eval-relevance":
+        from thumbnail_search.relevance_eval import evaluate, load_eval_set
+        from thumbnail_search.search import search_text
+
+        result = evaluate(load_eval_set(args.file), search_text, k=args.k)
+        print(json.dumps(result, indent=2))
         return 0
 
     if args.command == "recall-index":
