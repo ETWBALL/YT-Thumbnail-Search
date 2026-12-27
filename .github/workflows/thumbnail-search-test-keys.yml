@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install caption dependencies
-        run: pip install httpx python-dotenv pillow
+        run: pip install lancedb pyarrow numpy httpx python-dotenv pillow tqdm langdetect
       - name: Ping every configured key
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
