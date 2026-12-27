@@ -258,7 +258,7 @@ python -m thumbnail_search stats
 python -m thumbnail_search recall-index
 ```
 
-A vector index on `embedding` uses cosine distance and IVF_PQ when the installed LanceDB supports it. It is built only when the table has at least `THUMBNAIL_VECTOR_INDEX_MIN_ROWS` rows (default 1000). Indexed search uses `THUMBNAIL_VECTOR_NPROBES` (default 16) and `THUMBNAIL_VECTOR_REFINE_FACTOR` (default 2). The daily update updates that index in place when LanceDB can add the new rows, rebuilds it only when rows were added or the index is stale, and skips the rebuild when nothing changed. `recall-index` compares indexed search with exact search. Stored-row queries are chosen at random with `THUMBNAIL_RECALL_SEED` (default 10), and the query thumbnail itself is excluded. If SigLIP 2 is available, the command also embeds a fixed set of text queries.
+A vector index on `embedding` uses cosine distance and IVF_PQ when the installed LanceDB supports it. It is built only when the table has at least `THUMBNAIL_VECTOR_INDEX_MIN_ROWS` rows (default 1000). Indexed search uses `THUMBNAIL_VECTOR_NPROBES` (default 32) and `THUMBNAIL_VECTOR_REFINE_FACTOR` (default 3). While the table is at or below `THUMBNAIL_VECTOR_EXACT_MAX_ROWS` (default 20000) search bypasses the ANN index and uses an exact flat scan, which is faster and higher-recall at that size; above it the IVF_PQ index takes over, with partitions scaled at roughly one per 4096 rows (capped at 1024) so the same code path serves the current few thousand rows and the planned ~2M. Write finalization also creates scalar indexes (BTREE on `video_id`/`channel_id`/numeric filter columns, BITMAP on `language`/`is_short`, LABEL_LIST on the tag columns) so point lookups, channel pages, and prefilters stay indexed at scale. The daily update updates that index in place when LanceDB can add the new rows, rebuilds it only when rows were added or the index is stale, and skips the rebuild when nothing changed. `recall-index` compares indexed search with exact search. Stored-row queries are chosen at random with `THUMBNAIL_RECALL_SEED` (default 10), and the query thumbnail itself is excluded. If SigLIP 2 is available, the command also embeds a fixed set of text queries.
 
 `image_score` is `1 - _distance` from LanceDB cosine search.
 
@@ -266,7 +266,9 @@ Text search uses the full-text index first. The LIKE substring fallback runs onl
 
 Search, similar, stats, and health requests do not rewrite the table. Schema rewrites stay on write commands. Compaction and old-version cleanup run only from the daily update. `THUMBNAIL_VERSION_RETENTION_SECONDS` keeps old versions longer than a saved search can still be reading them; the default is twice `THUMBNAIL_SEARCH_TTL_SECONDS`, and at least 3600 seconds.
 
-Search responses include `query_ms`. LanceDB does not expose an R2 request count, so `storage_requests` is `null`.
+Search responses include `query_ms` and per-stage `timings_ms` (embed, vector search, parallel text-search wall time, image-score fill, rerank, cache hits). LanceDB does not expose an R2 request count, so `storage_requests` is `null`.
+
+Search-path tuning, all overridable by environment: `THUMBNAIL_VECTOR_CANDIDATES` / `THUMBNAIL_TEXT_CANDIDATES` (default 192 each), `THUMBNAIL_SAVED_RESULT_LIMIT` (default 384), `THUMBNAIL_SEARCH_CACHE_TTL_SECONDS` (default 60, repeat searches are served from an in-memory cache keyed by table version), `THUMBNAIL_INDEX_READY_TTL_SECONDS` (default 60, index readiness is not re-checked against R2 on every request), and `THUMBNAIL_PREWARM` (default on; loads the SigLIP model and opens the index in a background thread at startup so the first search does not pay cold start). `/health` only reads cached readiness/stats and never scans the table.
 
 ## New uploads
 

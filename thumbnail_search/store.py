@@ -19,6 +19,7 @@ _TABLE = None
 _CONNECT_CALLS = 0
 _STATS_CACHE: dict[str, Any] | None = None
 _STATS_VERSION: int | None = None
+_ROW_COUNT: int | None = None
 
 SCHEMA = pa.schema(
     [
@@ -62,14 +63,16 @@ PUBLIC_COLUMNS = [
     "ocr_text",
     "caption",
     "labels",
-    "labels_text",
     "curiosity_types",
     "scroll_stoppers",
-    "search_text",
     "outlier_score",
-    "source",
     "is_short",
 ]
+
+# Columns ranking actually needs. search_text/labels_text duplicate
+# title+ocr+caption+labels, so pulling them for hundreds of candidates
+# from R2 is pure transfer cost, especially at ~2M rows.
+CANDIDATE_COLUMNS = PUBLIC_COLUMNS
 
 REQUIRED_SEARCH_FIELDS = {
     "caption",
@@ -90,11 +93,12 @@ def connect_calls() -> int:
 
 
 def reset_connection() -> None:
-    global _DB, _TABLE, _STATS_CACHE, _STATS_VERSION
+    global _DB, _TABLE, _STATS_CACHE, _STATS_VERSION, _ROW_COUNT
     _DB = None
     _TABLE = None
     _STATS_CACHE = None
     _STATS_VERSION = None
+    _ROW_COUNT = None
 
 
 def storage_uri() -> str:
@@ -187,7 +191,7 @@ def table_exists(db=None) -> bool:
 
 
 def refresh_table():
-    global _TABLE, _STATS_CACHE, _STATS_VERSION
+    global _TABLE, _STATS_CACHE, _STATS_VERSION, _ROW_COUNT
     db = connect()
     if not table_exists(db):
         _TABLE = None
@@ -197,7 +201,29 @@ def refresh_table():
     _TABLE = db.open_table(TABLE_NAME)
     _STATS_CACHE = None
     _STATS_VERSION = None
+    try:
+        _ROW_COUNT = int(_TABLE.count_rows())
+    except Exception:
+        _ROW_COUNT = None
     return _TABLE
+
+
+def table_version() -> int | None:
+    """Best-effort current table version without a remote round trip."""
+    try:
+        return int(open_table().version)
+    except Exception:
+        return None
+
+
+def cached_row_count() -> int | None:
+    global _ROW_COUNT
+    if _ROW_COUNT is None:
+        try:
+            _ROW_COUNT = int(open_table().count_rows())
+        except Exception:
+            return None
+    return _ROW_COUNT
 
 
 def open_table(db=None):
@@ -324,8 +350,61 @@ def finalize_writes(*, compact: bool = False) -> dict[str, Any]:
         maintain_table(table)
         table = refresh_table()
     index_status = ensure_vector_index(table, allow_inplace=compact)
+    scalar_status = ensure_scalar_indexes(open_table())
     refresh_table()
+    index_status["scalar_indexes"] = scalar_status
     return index_status
+
+
+# Scalar indexes that matter at ~2M rows: point lookups (video_id),
+# channel pages (channel_id), range filters, and tag membership.
+SCALAR_INDEXES = [
+    ("video_id", "BTREE"),
+    ("channel_id", "BTREE"),
+    ("views", "BTREE"),
+    ("outlier_score", "BTREE"),
+    ("upload_date", "BTREE"),
+    ("duration", "BTREE"),
+    ("subscriber_count", "BTREE"),
+    ("language", "BITMAP"),
+    ("is_short", "BITMAP"),
+    ("curiosity_types", "LABEL_LIST"),
+    ("scroll_stoppers", "LABEL_LIST"),
+]
+
+
+def ensure_scalar_indexes(table=None) -> dict[str, Any]:
+    """Create any missing scalar indexes. Never fail a write over these."""
+    table = table or open_table()
+    names = _column_names(table)
+    try:
+        indices = list(table.list_indices())
+        existing = {str(getattr(item, "name", "") or "") for item in indices}
+        existing_columns = {
+            column
+            for item in indices
+            for column in (getattr(item, "columns", None) or [])
+        }
+    except Exception:
+        existing, existing_columns = set(), set()
+    created: list[str] = []
+    skipped: list[str] = []
+    for column, index_type in SCALAR_INDEXES:
+        if column not in names or column in existing_columns or f"{column}_idx" in existing:
+            skipped.append(column)
+            continue
+        try:
+            try:
+                from lancedb.index import BTree, Bitmap, LabelList
+
+                config_cls = {"BTREE": BTree, "BITMAP": Bitmap, "LABEL_LIST": LabelList}[index_type]
+                table.create_index(column, config=config_cls(), replace=True)
+            except ImportError:
+                table.create_scalar_index(column, index_type=index_type)
+            created.append(column)
+        except Exception:
+            skipped.append(column)
+    return {"created": created, "skipped": skipped}
 
 
 def _column_names(table) -> set[str]:
@@ -434,8 +513,9 @@ def _normalize_row(row: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
-def _select_columns(table, include_embedding: bool = False) -> list[str]:
-    columns = [name for name in PUBLIC_COLUMNS if name in _column_names(table)]
+def _select_columns(table, include_embedding: bool = False, candidate: bool = False) -> list[str]:
+    source = CANDIDATE_COLUMNS if candidate else PUBLIC_COLUMNS
+    columns = [name for name in source if name in _column_names(table)]
     if include_embedding:
         columns = columns + ["embedding"]
     return columns
@@ -454,15 +534,15 @@ def fetch_video(video_id: str, include_embedding: bool = False) -> dict[str, Any
     return found.get(video_id)
 
 
-def fetch_channel_videos(channel_id: str) -> list[dict[str, Any]]:
+def fetch_channel_videos(channel_id: str, limit: int | None = None) -> list[dict[str, Any]]:
     table = open_table()
-    columns = _select_columns(table)
+    columns = _select_columns(table, candidate=True)
     safe_id = channel_id.replace("'", "''")
     rows = (
         table.search()
         .where(f"channel_id = '{safe_id}'", prefilter=True)
         .select(columns)
-        .limit(table.count_rows())
+        .limit(limit or config.CHANNEL_RESULT_LIMIT)
         .to_list()
     )
     return [_normalize_row(row) for row in rows]
@@ -492,6 +572,24 @@ def fetch_videos(
             item["embedding"] = row.get("embedding")
         found[item["video_id"]] = item
     return found
+
+
+def fetch_embeddings(video_ids: list[str]) -> dict[str, Any]:
+    """Embeddings only, for image-score fill. Avoids pulling every public
+    column (captions, OCR, ...) for hundreds of text-only candidates."""
+    if not video_ids:
+        return {}
+    table = open_table()
+    safe_ids = [video_id.replace("'", "''") for video_id in video_ids]
+    clause = "video_id IN (" + ", ".join(f"'{video_id}'" for video_id in safe_ids) + ")"
+    rows = (
+        table.search()
+        .where(clause, prefilter=True)
+        .select(["video_id", "embedding"])
+        .limit(len(safe_ids))
+        .to_list()
+    )
+    return {row["video_id"]: row.get("embedding") for row in rows}
 
 
 def update_caption(
@@ -585,7 +683,7 @@ def vector_search(
     filters: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     table = open_table()
-    columns = _select_columns(table)
+    columns = _select_columns(table, candidate=True)
     query = (
         table.search(query_vector.tolist(), vector_column_name="embedding")
         .metric("cosine")
@@ -593,9 +691,13 @@ def vector_search(
         .limit(limit)
     )
     query = _apply_prefilter(query, filters, table=table)
-    if exact and hasattr(query, "bypass_vector_index"):
+    # Flat exact scan wins while the index is small; ANN takes over as the
+    # table grows toward millions of rows.
+    rows = cached_row_count()
+    use_exact = exact or (rows is not None and rows <= config.VECTOR_EXACT_MAX_ROWS)
+    if use_exact and hasattr(query, "bypass_vector_index"):
         query = query.bypass_vector_index()
-    elif not exact:
+    elif not use_exact:
         if hasattr(query, "nprobes"):
             query = query.nprobes(config.VECTOR_NPROBES)
         if hasattr(query, "refine_factor"):
@@ -614,52 +716,41 @@ def text_search(
     limit: int,
     filters: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
+    """One combined FTS query for the query plus its synonym expansion.
+
+    The previous implementation ran an AND (and often an OR) FTS query per
+    synonym variant, each pulling up to `limit` rows from R2. BM25 already
+    ranks documents matching more of the expanded terms higher, so a single
+    OR query over the expanded terms preserves the intent in one round trip.
+    """
     table = open_table()
-    columns = _select_columns(table)
+    columns = _select_columns(table, candidate=True)
     field = "search_text" if "search_text" in _column_names(table) else "ocr_text"
-    queries = []
-    for item in [query, *expanded_query_string(query).split("  ")]:
-        cleaned = item.strip()
-        if cleaned and cleaned not in queries:
-            queries.append(cleaned)
-    from thumbnail_search.synonyms import expand_query
-
-    for item in expand_query(query):
-        if item not in queries:
-            queries.append(item)
-
+    expanded = expanded_query_string(query).strip() or query.strip()
     hits: list[dict[str, Any]] = []
+    try:
+        search = table.search(expanded, query_type="fts", fts_columns=field, operator="OR")
+        search = _apply_prefilter(search, filters, table=table)
+        rows = search.select(columns + ["_score"]).limit(limit).to_list()
+    except Exception:
+        rows = []
     seen: set[str] = set()
-
-    def _fts(text: str, operator: str) -> list[dict[str, Any]]:
-        try:
-            search = table.search(text, query_type="fts", fts_columns=field, operator=operator)
-            search = _apply_prefilter(search, filters, table=table)
-            return search.select(columns + ["_score"]).limit(limit).to_list()
-        except Exception:
-            return []
-
-    for text in queries:
-        rows = _fts(text, "AND")
-        if len(rows) < 3:
-            rows = rows + _fts(text, "OR")
-        for row in rows:
-            item = _normalize_row(row)
-            if item["video_id"] in seen:
-                continue
-            item["text_score"] = float(row.get("_score") or row.get("score") or 0.0)
-            hits.append(item)
-            seen.add(item["video_id"])
+    for row in rows:
+        item = _normalize_row(row)
+        if item["video_id"] in seen:
+            continue
+        item["text_score"] = float(row.get("_score") or row.get("score") or 0.0)
+        hits.append(item)
+        seen.add(item["video_id"])
+    if len(hits) < config.LIKE_FALLBACK_MIN_HITS and len(query.strip()) >= 3:
+        # Substring scan is a full-table LIKE at scale, so it runs once, for
+        # the original query only, and only when FTS found almost nothing.
+        for extra in substring_text_search(query, limit, filters=filters):
+            if extra["video_id"] not in seen:
+                hits.append(extra)
+                seen.add(extra["video_id"])
             if len(hits) >= limit:
-                return hits[:limit]
-    if len(hits) < config.LIKE_FALLBACK_MIN_HITS:
-        for text in queries:
-            for extra in substring_text_search(text, limit, filters=filters):
-                if extra["video_id"] not in seen:
-                    hits.append(extra)
-                    seen.add(extra["video_id"])
-                if len(hits) >= limit:
-                    return hits[:limit]
+                break
     return hits[:limit]
 
 
@@ -669,7 +760,7 @@ def substring_text_search(
     filters: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     table = open_table()
-    columns = _select_columns(table)
+    columns = _select_columns(table, candidate=True)
     needle = query.replace("'", "''").lower()
     if not needle:
         return []
@@ -784,14 +875,34 @@ def ensure_vector_index(table=None, *, allow_inplace: bool = False) -> dict[str,
                 "index_type": "IVF_PQ",
                 "metric": "cosine",
             }
-    num_sub_vectors = 48 if EMBED_DIM % 48 == 0 else 32
-    table.create_index(
-        metric="cosine",
-        vector_column_name="embedding",
-        index_type="IVF_PQ",
-        num_sub_vectors=num_sub_vectors,
-        replace=True,
-    )
+    # Scale partitions with table size (~4k rows/partition, capped), and
+    # use finer PQ codes once there is enough data to train them. At the
+    # planned ~2M rows this is ~488 partitions x 96 sub-vectors.
+    num_partitions = max(16, min(1024, rows // 4096))
+    num_sub_vectors = 96 if rows >= 100_000 and EMBED_DIM % 96 == 0 else 48
+    if EMBED_DIM % num_sub_vectors:
+        num_sub_vectors = 32
+    try:
+        from lancedb.index import IvfPq
+
+        table.create_index(
+            "embedding",
+            config=IvfPq(
+                distance_type="cosine",
+                num_partitions=num_partitions,
+                num_sub_vectors=num_sub_vectors,
+            ),
+            replace=True,
+        )
+    except ImportError:
+        table.create_index(
+            metric="cosine",
+            vector_column_name="embedding",
+            index_type="IVF_PQ",
+            num_partitions=num_partitions,
+            num_sub_vectors=num_sub_vectors,
+            replace=True,
+        )
     refresh_table()
     return {
         "built": True,
@@ -928,6 +1039,11 @@ def recall_at_k(sample_size: int = 20, k: int = 10) -> dict[str, Any]:
     }
 
 
+def cached_stats() -> dict[str, Any] | None:
+    """Last computed stats, or None. Never scans the table."""
+    return dict(_STATS_CACHE) if _STATS_CACHE is not None else None
+
+
 def stats() -> dict[str, Any]:
     global _STATS_CACHE, _STATS_VERSION
     if not table_exists():
@@ -936,26 +1052,22 @@ def stats() -> dict[str, Any]:
     version = int(table.version)
     if _STATS_CACHE is not None and _STATS_VERSION == version:
         return dict(_STATS_CACHE)
-    rows = table.search().select(["channel_id"]).limit(table.count_rows()).to_list()
-    channels = {row["channel_id"] for row in rows}
-    captioned = 0
-    if "caption" in _column_names(table):
-        caption_rows = table.search().select(["caption"]).limit(table.count_rows()).to_list()
-        captioned = sum(1 for row in caption_rows if row.get("caption"))
-    tagged = 0
-    if "curiosity_types" in _column_names(table) or "scroll_stoppers" in _column_names(table):
-        tag_rows = (
-            table.search()
-            .select([name for name in ("curiosity_types", "scroll_stoppers") if name in _column_names(table)])
-            .limit(table.count_rows())
-            .to_list()
-        )
-        tagged = sum(1 for row in tag_rows if row.get("curiosity_types") or row.get("scroll_stoppers"))
+    # One scan for every aggregate instead of three full-table scans.
+    names = _column_names(table)
+    select = [
+        name
+        for name in ("channel_id", "caption", "curiosity_types", "scroll_stoppers")
+        if name in names
+    ]
+    total = table.count_rows()
+    rows = table.search().select(select).limit(total).to_list() if select else []
     payload = {
-        "thumbnails": table.count_rows(),
-        "channels": len(channels),
-        "captioned": captioned,
-        "tagged": tagged,
+        "thumbnails": total,
+        "channels": len({row.get("channel_id") for row in rows}),
+        "captioned": sum(1 for row in rows if row.get("caption")),
+        "tagged": sum(
+            1 for row in rows if row.get("curiosity_types") or row.get("scroll_stoppers")
+        ),
         "table_version": version,
     }
     _STATS_CACHE = payload

@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import copy
+import json
+import threading
 import time
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import numpy as np
 
+from thumbnail_search import config
 from thumbnail_search.config import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -18,7 +24,16 @@ from thumbnail_search.ranking import dedupe_videos, diversify_channels, merge_hy
 from thumbnail_search.rerank import rerank_results
 from thumbnail_search.sessions import SearchExpired, decode_cursor, encode_cursor, load_search, save_search
 from thumbnail_search.shorts import normalize_is_short
-from thumbnail_search.store import fetch_channel_videos, fetch_video, fetch_videos, text_search, vector_search
+from thumbnail_search.store import (
+    fetch_channel_videos,
+    fetch_embeddings,
+    fetch_video,
+    fetch_videos,
+    storage_uri,
+    table_version,
+    text_search,
+    vector_search,
+)
 
 
 RESULT_FIELDS = [
@@ -51,6 +66,63 @@ RESULT_FIELDS = [
     "exact_text_match",
     "is_short",
 ]
+
+
+# Repeat-search and query-embedding caches. Keyed by table version so a
+# fresh index write naturally invalidates them; TTL bounds staleness when
+# the version is not visible yet.
+_SEARCH_CACHE: OrderedDict[str, tuple[float, Any]] = OrderedDict()
+_SEARCH_CACHE_LOCK = threading.Lock()
+_EMBED_CACHE: OrderedDict[str, np.ndarray] = OrderedDict()
+_EMBED_CACHE_LOCK = threading.Lock()
+
+
+def _cache_get(cache: OrderedDict, lock: threading.Lock, key: str, ttl: float):
+    now = time.monotonic()
+    with lock:
+        item = cache.get(key)
+        if item is None:
+            return None
+        stored_at, value = item
+        if ttl and now - stored_at > ttl:
+            cache.pop(key, None)
+            return None
+        cache.move_to_end(key)
+        return value
+
+
+def _cache_put(cache: OrderedDict, lock: threading.Lock, key: str, value: Any, max_entries: int) -> None:
+    with lock:
+        cache[key] = (time.monotonic(), value)
+        cache.move_to_end(key)
+        while len(cache) > max(1, max_entries):
+            cache.popitem(last=False)
+
+
+def clear_search_caches() -> None:
+    with _SEARCH_CACHE_LOCK:
+        _SEARCH_CACHE.clear()
+    with _EMBED_CACHE_LOCK:
+        _EMBED_CACHE.clear()
+
+
+def _embed_query_cached(query: str) -> np.ndarray:
+    embedder = get_embedder()
+    key = f"{id(embedder)}:" + " ".join(query.strip().lower().split())
+    cached = _cache_get(_EMBED_CACHE, _EMBED_CACHE_LOCK, key, ttl=3600)
+    if cached is not None:
+        return cached.copy()
+    vector = np.asarray(embedder.embed_query(query), dtype=np.float32)
+    _cache_put(_EMBED_CACHE, _EMBED_CACHE_LOCK, key, vector.copy(), max_entries=256)
+    return vector
+
+
+def _search_cache_key(kind: str, **parts: Any) -> str:
+    return json.dumps(
+        {"kind": kind, "uri": storage_uri(), "version": table_version(), **parts},
+        sort_keys=True,
+        default=str,
+    )
 
 
 def parse_exclude(exclude: str | list[str] | None) -> set[str]:
@@ -133,6 +205,7 @@ def _page_from_session(
         "count": len(results),
         "total": len(ordered_ids),
         "query_ms": session.get("query_ms"),
+        "timings_ms": session.get("timings_ms"),
         "storage_requests": None,
     }
     if session.get("channel") is not None or session.get("channel_id"):
@@ -182,24 +255,62 @@ def _save_ranked_session(
     }
     search_id = save_search(payload)
     payload["search_id"] = search_id
+    payload["_ranked_rows"] = filtered
+    return payload
+
+
+def _first_page(session: dict[str, Any], limit: int) -> dict[str, Any]:
+    """Page 1 from rows already in memory; no extra LanceDB fetch."""
+    ranked = session.pop("_ranked_rows", [])
+    page = ranked[:limit]
+    next_cursor = (
+        encode_cursor(session["search_id"], limit) if limit < len(ranked) else None
+    )
+    payload = {
+        "search_id": session["search_id"],
+        "next_cursor": next_cursor,
+        "results": [_public_result(row) for row in page],
+        "query": session.get("query"),
+        "video_id": session.get("video_id"),
+        "sort": session.get("sort"),
+        "rerank": session.get("rerank"),
+        "rerank_status": session.get("rerank_status"),
+        "count": len(page),
+        "total": len(ranked),
+        "query_ms": session.get("query_ms"),
+        "timings_ms": session.get("timings_ms"),
+        "storage_requests": None,
+    }
+    if session.get("channel") is not None or session.get("channel_id"):
+        payload["channel"] = session.get("channel")
+        payload["channel_id"] = session.get("channel_id")
     return payload
 
 
 def _fill_image_scores(query_vector: np.ndarray, image_hits: list[dict[str, Any]], text_hits: list[dict[str, Any]]) -> None:
     known = {row["video_id"]: row for row in image_hits}
     missing = [hit["video_id"] for hit in text_hits if hit["video_id"] not in known]
-    stored = fetch_videos(missing, include_embedding=True) if missing else {}
+    stored = fetch_embeddings(missing) if missing else {}
+    query = np.asarray(query_vector, dtype=np.float32)
+    query_norm = float(np.linalg.norm(query)) or 1.0
+    # One matrix multiply for every text-only candidate instead of a
+    # Python loop recomputing norms per row.
+    pending = [
+        hit for hit in text_hits
+        if hit["video_id"] not in known and stored.get(hit["video_id"]) is not None
+    ]
+    if pending:
+        matrix = np.asarray([stored[hit["video_id"]] for hit in pending], dtype=np.float32)
+        norms = np.linalg.norm(matrix, axis=1)
+        norms[norms == 0] = 1.0
+        scores = (matrix @ query) / (norms * query_norm)
+        for hit, score in zip(pending, scores):
+            hit["image_score"] = float(score)
     for hit in text_hits:
         if hit["video_id"] in known:
             hit["image_score"] = known[hit["video_id"]].get("image_score", 0.0)
-            continue
-        row = stored.get(hit["video_id"])
-        if row and row.get("embedding") is not None:
-            vector = np.asarray(row["embedding"], dtype=np.float32)
-            hit["image_score"] = float(
-                np.dot(query_vector, vector)
-                / (np.linalg.norm(query_vector) * np.linalg.norm(vector) + 1e-12)
-            )
+        elif "image_score" not in hit:
+            hit["image_score"] = 0.0
 
 
 def rank_text_query(
@@ -208,18 +319,37 @@ def rank_text_query(
     sort: str | None = None,
     rerank: bool = False,
     filters: dict[str, Any] | None = None,
+    timings: dict[str, float] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    embedder = get_embedder()
-    query_vector = embedder.embed_query(query)
-    image_hits = vector_search(query_vector, VECTOR_CANDIDATES, filters=filters)
-    text_hits = text_search(query, TEXT_CANDIDATES, filters=filters)
+    timings = timings if timings is not None else {}
+    started = time.perf_counter()
+    # Text search does not need the embedding, so it runs while SigLIP
+    # embeds the query instead of after it.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        text_future = pool.submit(text_search, query, TEXT_CANDIDATES, filters)
+        embed_started = time.perf_counter()
+        query_vector = _embed_query_cached(query)
+        timings["embed"] = round((time.perf_counter() - embed_started) * 1000, 3)
+        vector_started = time.perf_counter()
+        image_hits = vector_search(query_vector, VECTOR_CANDIDATES, filters=filters)
+        timings["vector_search"] = round((time.perf_counter() - vector_started) * 1000, 3)
+        text_hits = text_future.result()
+    timings["text_search_parallel_wall"] = round((time.perf_counter() - started) * 1000, 3)
+    fill_started = time.perf_counter()
     _fill_image_scores(query_vector, image_hits, text_hits)
+    timings["fill_image_scores"] = round((time.perf_counter() - fill_started) * 1000, 3)
     ranked = merge_hybrid_results(query, image_hits, text_hits, SAVED_RESULT_LIMIT)
     ranked = apply_filters(ranked, filters)
     rerank_status = None
     if rerank:
+        rerank_started = time.perf_counter()
         ranked, rerank_status = rerank_results(query, ranked)
-    ranked = apply_sort(ranked, sort)
+        timings["rerank"] = round((time.perf_counter() - rerank_started) * 1000, 3)
+    # A rerank that actually ran already ordered the head; re-sorting by
+    # the pre-rerank score would undo it.
+    rerank_ran = bool(rerank_status and rerank_status.get("ran"))
+    if not (rerank_ran and (sort or "match").strip().lower() in {"match", ""}):
+        ranked = apply_sort(ranked, sort)
     ranked = diversify_channels(dedupe_videos(ranked))
     for row in ranked:
         row.setdefault("rerank_score", None)
@@ -248,23 +378,49 @@ def search_text(
     if not query:
         raise ValueError("Query must not be empty")
     started = time.perf_counter()
-    ranked, rerank_status = rank_text_query(
-        query,
-        sort=sort,
-        rerank=parse_rerank_flag(rerank),
-        filters=filters,
+    use_rerank = parse_rerank_flag(rerank)
+    cache_key = _search_cache_key(
+        "text",
+        query=" ".join(query.lower().split()),
+        sort=sort or "match",
+        rerank=use_rerank,
+        filters=filters or {},
+        exclude=sorted(excluded),
     )
+    cached = _cache_get(
+        _SEARCH_CACHE, _SEARCH_CACHE_LOCK, cache_key, ttl=config.SEARCH_CACHE_TTL_SECONDS
+    )
+    timings: dict[str, float] = {}
+    if cached is not None:
+        ranked, rerank_status = copy.deepcopy(cached)
+        timings["cache_hit"] = 1.0
+    else:
+        ranked, rerank_status = rank_text_query(
+            query,
+            sort=sort,
+            rerank=use_rerank,
+            filters=filters,
+            timings=timings,
+        )
+        _cache_put(
+            _SEARCH_CACHE,
+            _SEARCH_CACHE_LOCK,
+            cache_key,
+            copy.deepcopy((ranked, rerank_status)),
+            max_entries=config.SEARCH_CACHE_MAX_ENTRIES,
+        )
     session = _save_ranked_session(
         ranked,
         query=query,
         video_id=None,
         sort=sort,
-        rerank=parse_rerank_flag(rerank),
+        rerank=use_rerank,
         rerank_status=rerank_status,
         exclude=excluded,
     )
     session["query_ms"] = round((time.perf_counter() - started) * 1000, 3)
-    return _page_from_session(session, 0, page_size, set())
+    session["timings_ms"] = timings
+    return _first_page(session, page_size)
 
 
 def search_similar(
@@ -285,10 +441,11 @@ def search_similar(
         return _page_from_session(session, offset, page_size, excluded)
 
     started = time.perf_counter()
-    stored = fetch_video(video_id, include_embedding=True)
-    if stored is None:
-        raise KeyError(video_id)
-    embedding = stored.get("embedding")
+    embedding = fetch_embeddings([video_id]).get(video_id)
+    if embedding is None:
+        # Distinguish unknown video from a row missing its embedding.
+        if fetch_video(video_id) is None:
+            raise KeyError(video_id)
     if embedding is None:
         raise RuntimeError(f"Video {video_id} has no stored embedding")
     query_vector = np.asarray(embedding, dtype=np.float32)
@@ -319,7 +476,8 @@ def search_similar(
         exclude=excluded,
     )
     session["query_ms"] = round((time.perf_counter() - started) * 1000, 3)
-    return _page_from_session(session, 0, page_size, set())
+    session["timings_ms"] = {"total": session["query_ms"]}
+    return _first_page(session, page_size)
 
 
 def search_image(
@@ -351,7 +509,9 @@ def search_image(
     use_rerank = parse_rerank_flag(rerank)
     if use_rerank:
         ranked, rerank_status = rerank_results("uploaded image", ranked)
-    ranked = apply_sort(ranked, sort)
+    rerank_ran = bool(rerank_status and rerank_status.get("ran"))
+    if not (rerank_ran and (sort or "match").strip().lower() in {"match", ""}):
+        ranked = apply_sort(ranked, sort)
     ranked = diversify_channels(dedupe_videos(ranked))
     session = _save_ranked_session(
         ranked[:SAVED_RESULT_LIMIT],
@@ -363,7 +523,8 @@ def search_image(
         exclude=excluded,
     )
     session["query_ms"] = round((time.perf_counter() - started) * 1000, 3)
-    return _page_from_session(session, 0, page_size, set())
+    session["timings_ms"] = {"total": session["query_ms"]}
+    return _first_page(session, page_size)
 
 
 def search_channel(
@@ -413,4 +574,5 @@ def search_channel(
         channel_id=channel_id,
     )
     session["query_ms"] = round((time.perf_counter() - started) * 1000, 3)
-    return _page_from_session(session, 0, page_size, set())
+    session["timings_ms"] = {"total": session["query_ms"]}
+    return _first_page(session, page_size)
