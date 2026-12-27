@@ -1,11 +1,13 @@
 import pytest
 
+from thumbnail_search.channels import empty_registry
 from thumbnail_search.rss import update_from_rss
 from thumbnail_search.store import StorageConfigError
 
 
 def test_daily_update_reports_storage_error(monkeypatch):
     monkeypatch.setattr("thumbnail_search.rss.resolve_favorites", lambda: {"channel_ids": []})
+    monkeypatch.setattr("thumbnail_search.rss.resolve_channels", empty_registry)
     monkeypatch.setattr("thumbnail_search.rss.load_tracked_channels", lambda: [])
     monkeypatch.setattr(
         "thumbnail_search.rss.existing_video_ids",
@@ -17,6 +19,7 @@ def test_daily_update_reports_storage_error(monkeypatch):
 
 def test_daily_update_reports_storage_error_during_maintenance(monkeypatch):
     monkeypatch.setattr("thumbnail_search.rss.resolve_favorites", lambda: {"channel_ids": []})
+    monkeypatch.setattr("thumbnail_search.rss.resolve_channels", empty_registry)
     monkeypatch.setattr("thumbnail_search.rss.load_tracked_channels", lambda: [])
     monkeypatch.setattr("thumbnail_search.rss.existing_video_ids", lambda: set())
     monkeypatch.setattr("thumbnail_search.rss.load_pending", lambda: [])
@@ -50,6 +53,7 @@ def test_update_rss_limit_defers_overflow_and_caps_captioning(monkeypatch):
         return {"captioned_now": 0, "caption_limit": limit}
 
     monkeypatch.setattr("thumbnail_search.rss.resolve_favorites", lambda: {"channel_ids": ["fav"]})
+    monkeypatch.setattr("thumbnail_search.rss.resolve_channels", empty_registry)
     monkeypatch.setattr("thumbnail_search.rss.existing_video_ids", lambda: set())
     monkeypatch.setattr("thumbnail_search.rss.load_pending", lambda: [])
     monkeypatch.setattr("thumbnail_search.rss.save_pending", lambda pending: saved_pending.append(list(pending)))
@@ -80,6 +84,7 @@ def test_update_rss_limit_captions_with_leftover_budget(monkeypatch):
     ]
 
     monkeypatch.setattr("thumbnail_search.rss.resolve_favorites", lambda: {"channel_ids": ["fav"]})
+    monkeypatch.setattr("thumbnail_search.rss.resolve_channels", empty_registry)
     monkeypatch.setattr("thumbnail_search.rss.existing_video_ids", lambda: set())
     monkeypatch.setattr("thumbnail_search.rss.load_pending", lambda: [])
     monkeypatch.setattr("thumbnail_search.rss.save_pending", lambda pending: None)

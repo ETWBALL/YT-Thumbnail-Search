@@ -10,6 +10,7 @@ import feedparser
 import httpx
 
 from thumbnail_search.caption import vision_available
+from thumbnail_search.channels import merge_tracked_channels, resolve_channels
 from thumbnail_search.config import (
     ADD_THUMBNAILS_LIMIT,
     CHANNELS_PATH,
@@ -192,7 +193,26 @@ def update_from_rss(
         key = normalize_handle(handle)
         if key:
             favorite_handles.add(key[1:].lower())
-    tracked = list(dict.fromkeys((channel_ids or load_tracked_channels()) + list(favorite_ids)))
+    # Tiered registry (channels.csv): Tier 1 + niche keep every upload like
+    # favorites; Tier 2 + Tier 3 use the pending/outlier path below. Registry
+    # channels were English-filtered or handpicked, and RSS rows carry no
+    # language, so they bypass the English filter the same way favorites do.
+    registry = resolve_channels()
+    registry_ids = set(registry.get("channel_ids") or [])
+    keep_all_ids = favorite_ids | set(registry.get("keep_all_ids") or [])
+    english_bypass_ids = favorite_ids | registry_ids
+    english_bypass_handles = favorite_handles | favorite_handle_keys(
+        [entry["handle"] for entry in registry.get("entries") or [] if entry.get("handle")]
+    )
+    for entry in registry.get("entries") or []:
+        handle = normalize_handle(entry.get("handle"))
+        if entry.get("channel_id") and handle:
+            known_handles.setdefault(entry["channel_id"], handle)
+    tracked = merge_tracked_channels(
+        channel_ids or load_tracked_channels(),
+        favorite_ids,
+        registry.get("channel_ids") or [],
+    )
     known = existing_video_ids()
     pending = load_pending()
     pending_ids = {row["video_id"] for row in pending}
@@ -219,14 +239,14 @@ def update_from_rss(
         filtered = filter_english_videos(
             enriched,
             existing_channel,
-            favorite_ids=favorite_ids,
-            favorite_handles=favorite_handles,
+            favorite_ids=english_bypass_ids,
+            favorite_handles=english_bypass_handles,
         )
         skipped_non_english += max(0, len(enriched) - len(filtered))
         for video in filtered:
             latest_by_id[video["video_id"]] = video
-        favorite_new.extend(favorite_uploads_to_keep(filtered, favorite_ids, known))
-        newly_queued.extend(other_uploads_to_queue(filtered, favorite_ids, known, pending_ids))
+        favorite_new.extend(favorite_uploads_to_keep(filtered, keep_all_ids, known))
+        newly_queued.extend(other_uploads_to_queue(filtered, keep_all_ids, known, pending_ids))
 
     for video in newly_queued:
         pending.append(video)
@@ -253,8 +273,8 @@ def update_from_rss(
         filtered_pending = filter_english_videos(
             channel_pending,
             existing_channel,
-            favorite_ids=favorite_ids,
-            favorite_handles=favorite_handles,
+            favorite_ids=english_bypass_ids,
+            favorite_handles=english_bypass_handles,
         )
         skipped_non_english += max(0, len(channel_pending) - len(filtered_pending))
         refreshed_pending.extend(filtered_pending)
@@ -379,7 +399,19 @@ def update_from_rss(
             "checked_channels": len(tracked),
             "favorite_channels": favorites,
             "skipped_favorites": skipped_favorites,
+            "registry_channels": {
+                "entries": len(registry.get("entries") or []),
+                "tracked": len(registry_ids),
+                "keep_all": len(registry.get("keep_all_ids") or []),
+                "outlier_path": len(registry.get("outlier_ids") or []),
+                "by_tier": {
+                    tier: len(ids) for tier, ids in (registry.get("by_tier") or {}).items()
+                },
+                "unresolved": len(registry.get("unresolved") or []),
+                "unresolved_channels": registry.get("unresolved") or [],
+            },
             "favorite_uploads_kept": len(favorite_new),
+            "keep_all_uploads_kept": len(favorite_new),
             "queued_for_settle": len(newly_queued),
             "waiting_for_views": len(waiting),
             "kept_after_cutoff": len(keep),

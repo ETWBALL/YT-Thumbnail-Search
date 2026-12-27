@@ -13,6 +13,7 @@ import pyarrow as pa
 import pytest
 
 from thumbnail_search import config
+from thumbnail_search.channels import empty_registry
 from thumbnail_search.favorites import parse_favorites, resolve_entry, resolve_favorites
 from thumbnail_search.handles import (
     CHANNEL_ID_RE,
@@ -305,6 +306,7 @@ def test_new_thumbnails_store_handle_and_feed_uses_channel_id(monkeypatch):
         },
     )
     monkeypatch.setattr("thumbnail_search.rss.parse_favorites", lambda: ["@itsdevanna", "GEN"])
+    monkeypatch.setattr("thumbnail_search.rss.resolve_channels", empty_registry)
     monkeypatch.setattr("thumbnail_search.rss.existing_video_ids", lambda: set())
     monkeypatch.setattr("thumbnail_search.rss.load_pending", lambda: [])
     monkeypatch.setattr("thumbnail_search.rss.save_pending", lambda pending: None)
