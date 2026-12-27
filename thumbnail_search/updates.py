@@ -107,8 +107,9 @@ def thin_curiosity_report(
         return {
             "checked": False,
             "reason": (
-                "Curiosity type balance could not be checked because GEMINI_API_KEY "
-                "is missing or the kept thumbnails have no curiosity types."
+                "Curiosity type balance could not be checked because no caption "
+                "provider key (GEMINI_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, or "
+                "OPENROUTER_API_KEY) is available or the kept thumbnails have no curiosity types."
             ),
             "counts": {},
             "thin_types": [],

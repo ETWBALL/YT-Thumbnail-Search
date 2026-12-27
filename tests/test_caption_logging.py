@@ -15,7 +15,8 @@ SECRET = "AIzaSyTESTKEY_should_not_leak_123456"
 ATTEMPT_RE = re.compile(
     r"^caption attempt video_id=(?P<video_id>\S+) elapsed_s=(?P<elapsed>\d+\.\d{3}) "
     r"download_failed=(?P<download>true|false) gemini_failed=(?P<gemini>true|false) "
-    r"empty_tags=(?P<empty>true|false)(?: reason=(?P<reason>.*))?$"
+    r"empty_tags=(?P<empty>true|false) "
+    r"model=(?P<model>\S+) tried=(?P<tried>\S+)(?: reason=(?P<reason>.*))?$"
 )
 
 
@@ -96,8 +97,15 @@ def _parse_attempt(message: str) -> dict[str, str]:
 
 def _enable_gemini(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(caption, "gemini_api_key", lambda: SECRET)
+    monkeypatch.setattr(caption, "groq_api_key", lambda: "")
+    monkeypatch.setattr(caption, "nvidia_api_key", lambda: "")
+    monkeypatch.setattr(caption, "openrouter_api_key", lambda: "")
     monkeypatch.setattr(caption, "GEMINI_MAX_RETRIES", 2)
     monkeypatch.setattr(caption.time, "sleep", lambda _seconds: None)
+
+
+def _gemini_model_count() -> int:
+    return sum(1 for model in caption.CAPTION_CHAIN if model.provider == "gemini")
 
 
 def _request(secret: str = SECRET) -> httpx.Request:
@@ -183,9 +191,9 @@ def test_caption_job_logs_gemini_failure_reason(tmp_path, monkeypatch, caplog, k
     assert SECRET not in messages[0]
     assert "r2-secret-value" not in messages[0]
     if kind in {"http503", "timeout", "transport"}:
-        assert calls["count"] == 2
+        assert calls["count"] == _gemini_model_count() * 2
     else:
-        assert calls["count"] == 1
+        assert calls["count"] == _gemini_model_count()
     stored = fetch_videos(["vid1"])
     assert stored["vid1"]["caption"] == ""
     assert row_needs_caption(stored["vid1"]) is True
@@ -261,6 +269,7 @@ def test_empty_tags_are_logged_separately_from_failures(tmp_path, monkeypatch, c
     assert message == (
         "caption attempt video_id=vid1 elapsed_s=2.250 "
         "download_failed=false gemini_failed=false empty_tags=true "
+        "model=gemini-helium tried=gemini-helium "
         "reason=caption returned with no curiosity types or scroll stoppers"
     )
     assert parsed["gemini"] == "false"
