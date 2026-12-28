@@ -57,3 +57,18 @@ def test_429_rotates_to_next_key(monkeypatch, tmp_path):
     described = caption.describe_thumbnail(image, video_id="vid-keys")
     assert described["caption"] == "A face."
     assert "live-key" in seen_keys
+
+
+def test_breaker_cools_down_after_429(monkeypatch):
+    from thumbnail_search import caption
+
+    caption.reset_caption_circuit_breaker()
+    model = caption.CaptionModel("gemini", "gemini-helium")
+    exc = caption.CaptionRequestError("rate limited", status_code=429)
+    caption._record_model_failure(model, exc, key_index=0)
+    assert caption._model_is_dead(model, 0)
+    # After the cooldown window passes the model+key is usable again.
+    key = "gemini:gemini-helium:0"
+    caption._DEAD_MODELS[key] = 0
+    assert not caption._model_is_dead(model, 0)
+    caption.reset_caption_circuit_breaker()

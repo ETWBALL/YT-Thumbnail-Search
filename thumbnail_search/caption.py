@@ -657,14 +657,21 @@ def _caption_request_error(reason: str, status_code: int | None = None) -> Capti
 # skipped for the rest of the process instead of being retried (with
 # retries and timeouts) for every thumbnail.
 _BREAKER_LOCK = threading.Lock()
-_DEAD_MODELS: set[str] = set()
+# key -> epoch when the breaker half-opens again. A 429 is usually a
+# per-minute limit, so the breaker cools down instead of killing the
+# model+key for the whole run.
+_DEAD_MODELS: dict[str, float] = {}
 _MODEL_FAILURES: dict[str, int] = {}
+BREAKER_COOLDOWN_429_SECONDS = float(os.environ.get("THUMBNAIL_BREAKER_COOLDOWN_429_SECONDS") or 120)
+BREAKER_COOLDOWN_FAILURE_SECONDS = float(
+    os.environ.get("THUMBNAIL_BREAKER_COOLDOWN_FAILURE_SECONDS") or 300
+)
 _PROVIDER_SEMAPHORES = {
-    "gemini": threading.BoundedSemaphore(10),
-    "nvidia": threading.BoundedSemaphore(10),
+    "gemini": threading.BoundedSemaphore(6),
+    "nvidia": threading.BoundedSemaphore(4),
     "groq": threading.BoundedSemaphore(5),
     "openrouter": threading.BoundedSemaphore(5),
-    "cerebras": threading.BoundedSemaphore(10),
+    "cerebras": threading.BoundedSemaphore(8),
     "cloudflare": threading.BoundedSemaphore(5),
 }
 
@@ -676,8 +683,16 @@ def reset_caption_circuit_breaker() -> None:
 
 
 def _model_is_dead(model: CaptionModel, key_index: int = 0) -> bool:
+    key = f"{model.provider}:{model.model_id}:{key_index}"
     with _BREAKER_LOCK:
-        return f"{model.provider}:{model.model_id}:{key_index}" in _DEAD_MODELS
+        until = _DEAD_MODELS.get(key)
+        if until is None:
+            return False
+        if time.time() >= until:
+            del _DEAD_MODELS[key]
+            _MODEL_FAILURES.pop(key, None)
+            return False
+        return True
 
 
 def _record_model_failure(
@@ -687,8 +702,10 @@ def _record_model_failure(
     status = getattr(exc, "status_code", None)
     with _BREAKER_LOCK:
         _MODEL_FAILURES[key] = _MODEL_FAILURES.get(key, 0) + 1
-        if status == 429 or _MODEL_FAILURES[key] >= 3:
-            _DEAD_MODELS.add(key)
+        if status == 429:
+            _DEAD_MODELS[key] = time.time() + BREAKER_COOLDOWN_429_SECONDS
+        elif _MODEL_FAILURES[key] >= 3:
+            _DEAD_MODELS[key] = time.time() + BREAKER_COOLDOWN_FAILURE_SECONDS
 
 
 def _record_model_success(model: CaptionModel, key_index: int = 0) -> None:
