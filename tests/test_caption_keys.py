@@ -72,3 +72,27 @@ def test_breaker_cools_down_after_429(monkeypatch):
     caption._DEAD_MODELS[key] = 0
     assert not caption._model_is_dead(model, 0)
     caption.reset_caption_circuit_breaker()
+
+
+def test_job_summary_written_when_env_set(tmp_path, monkeypatch):
+    from thumbnail_search.__main__ import _write_job_summary
+
+    out = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(out))
+    _write_job_summary("Caption uncaptioned thumbnails", {
+        "result_summary": "Captioned 10, 5 remain.",
+        "captioned": 10,
+        "remaining": 5,
+        "nested": {"ignored": True},
+    })
+    text = out.read_text()
+    assert "Captioned 10, 5 remain." in text
+    assert "**captioned**: 10" in text
+    assert "nested" not in text
+
+
+def test_job_summary_noop_without_env(monkeypatch):
+    from thumbnail_search.__main__ import _write_job_summary
+
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    _write_job_summary("x", {"a": 1})  # must not raise

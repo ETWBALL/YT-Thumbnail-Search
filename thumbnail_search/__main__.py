@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 
 from thumbnail_search.config import (
@@ -33,6 +34,29 @@ def _parse_shard(value: str | None) -> tuple[int, int] | None:
     if shard[1] < 1 or not 0 <= shard[0] < shard[1]:
         raise ValueError("--shard must look like 0/4 with 0 <= i < n")
     return shard
+
+
+def _write_job_summary(title: str, summary: dict) -> None:
+    """Mirror a run summary to the GitHub Actions job summary, if present.
+
+    The run page shows this without sign-in, unlike the job log.
+    """
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    lines = [f"## {title}", ""]
+    headline = summary.get("result_summary")
+    if headline:
+        lines += [str(headline), ""]
+    for key, value in summary.items():
+        if key == "result_summary" or isinstance(value, (dict, list)):
+            continue
+        lines.append(f"- **{key}**: {value}")
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+    except OSError:
+        pass
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -297,6 +321,7 @@ def main(argv: list[str] | None = None) -> int:
             summary = caption_previous_thumbnails(limit=args.limit, until_done=args.until_done, shard=_parse_shard(args.shard))
             print(json.dumps(summary, indent=2))
             print(summary["result_summary"])
+            _write_job_summary("Caption previous thumbnails", summary)
         except Exception as exc:
             from thumbnail_search.store import StorageConfigError
 
@@ -313,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
             summary = caption_uncaptioned_thumbnails(limit=args.limit, until_done=args.until_done, shard=_parse_shard(args.shard))
             print(json.dumps(summary, indent=2))
             print(summary["result_summary"])
+            _write_job_summary("Caption uncaptioned thumbnails", summary)
         except Exception as exc:
             from thumbnail_search.store import StorageConfigError
 
