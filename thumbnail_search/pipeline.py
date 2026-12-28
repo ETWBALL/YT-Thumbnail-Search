@@ -278,11 +278,17 @@ def _caption_rows(
     only_unfinished: bool = False,
     limit: int | None = None,
 ) -> list[dict[str, Any]]:
-    from thumbnail_search.store import ensure_search_fields, open_table, table_exists
+    from thumbnail_search.store import (
+        ensure_caption_attempts_column,
+        ensure_search_fields,
+        open_table,
+        table_exists,
+    )
 
     if not table_exists():
         return []
     ensure_search_fields()
+    ensure_caption_attempts_column()
     table = open_table()
     query = table.search().select(
         ["video_id", "caption", "curiosity_types", "scroll_stoppers", "outlier_score", "caption_attempts"]
