@@ -114,6 +114,24 @@ def main(argv: list[str] | None = None) -> int:
         help="Index at most this many new thumbnails this run",
     )
 
+    backfill_parser = sub.add_parser(
+        "backfill-thumbnails",
+        help="Index older catalog uploads beyond the RSS window (yt-dlp, uncaptioned)",
+    )
+    backfill_parser.add_argument("--limit", type=int, default=ADD_THUMBNAILS_LIMIT,
+                                 help="Index at most this many thumbnails this run")
+    backfill_parser.add_argument("--per-channel", type=int, default=50,
+                                 help="Most recent uploads to inspect per registry channel")
+
+    discover_parser = sub.add_parser(
+        "discover-channels",
+        help="Search YouTube for new channels and append them to channels.csv as tier3",
+    )
+    discover_parser.add_argument("--count", type=int, default=500,
+                                 help="Add at most this many new channels")
+    discover_parser.add_argument("--min-subscribers", type=int, default=None,
+                                 help="Reject channels with a known subscriber count below this")
+
     caption_previous_parser = sub.add_parser(
         "caption-previous",
         help=(
@@ -217,6 +235,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{len(results) - len(failed)}/{len(results)} checks ok")
         return 1 if failed else 0
 
+    if args.command == "discover-channels":
+        from thumbnail_search.config import DISCOVER_MIN_SUBSCRIBERS
+        from thumbnail_search.discover import discover_channels
+
+        summary = discover_channels(
+            count=args.count,
+            min_subscribers=(
+                args.min_subscribers if args.min_subscribers is not None else DISCOVER_MIN_SUBSCRIBERS
+            ),
+        )
+        print(json.dumps(summary, indent=2))
+        print(summary["result_summary"])
+        _write_job_summary("Discover channels", summary)
+        return 0
+
     from thumbnail_search.store import StorageConfigError, validate_storage_config
 
     try:
@@ -305,6 +338,23 @@ def main(argv: list[str] | None = None) -> int:
             summary = add_new_thumbnails(limit=args.limit)
             print(json.dumps(summary, indent=2))
             print(summary["result_summary"])
+        except Exception as exc:
+            from thumbnail_search.store import StorageConfigError
+
+            if isinstance(exc, StorageConfigError):
+                print(str(exc), file=sys.stderr)
+                return 2
+            raise
+        return 0
+
+    if args.command == "backfill-thumbnails":
+        from thumbnail_search.backfill import backfill_thumbnails
+
+        try:
+            summary = backfill_thumbnails(limit=args.limit, per_channel=args.per_channel)
+            print(json.dumps(summary, indent=2))
+            print(summary["result_summary"])
+            _write_job_summary("Backfill thumbnails", summary)
         except Exception as exc:
             from thumbnail_search.store import StorageConfigError
 
