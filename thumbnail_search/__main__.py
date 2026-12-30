@@ -338,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
             summary = add_new_thumbnails(limit=args.limit)
             print(json.dumps(summary, indent=2))
             print(summary["result_summary"])
+            _write_job_summary("Add new thumbnails", summary)
         except Exception as exc:
             from thumbnail_search.store import StorageConfigError
 

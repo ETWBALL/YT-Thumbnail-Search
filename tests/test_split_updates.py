@@ -186,6 +186,30 @@ def test_add_thumbnails_does_not_caption_after_indexing(monkeypatch):
     assert summary["result_summary"] == "Add new thumbnails: added 1, remaining 0 new uploads"
 
 
+def test_add_thumbnails_cli_writes_markdown_job_summary(tmp_path, monkeypatch):
+    out = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(out))
+    monkeypatch.setattr("thumbnail_search.store.validate_storage_config", lambda: None)
+    monkeypatch.setattr(
+        "thumbnail_search.rss.add_new_thumbnails",
+        lambda limit: {
+            "action": "add-new",
+            "added": 123,
+            "remaining": 45,
+            "result_summary": "Add new thumbnails: added 123, remaining 45 new uploads",
+        },
+    )
+    from thumbnail_search.__main__ import main
+
+    assert main(["add-thumbnails", "--limit", "5000"]) == 0
+
+    text = out.read_text()
+    assert "## Add new thumbnails" in text
+    assert "Add new thumbnails: added 123, remaining 45 new uploads" in text
+    assert "- **added**: 123" in text
+    assert "- **remaining**: 45" in text
+
+
 def test_add_thumbnails_default_limit_is_5000():
     from thumbnail_search.config import ADD_THUMBNAILS_LIMIT
 
